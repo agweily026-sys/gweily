@@ -1,0 +1,6 @@
+{
+  "name": "جويلي - Gweily",
+  "description": "شبكة اجتماعية عائلية خاصة وحصرية لأفراد عائلة جويلي للتواصل، شجرة العيلة، ألبومات الذكريات، والمناسبات العائلية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
