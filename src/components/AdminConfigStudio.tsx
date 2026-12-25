@@ -311,7 +311,8 @@ export function AdminConfigPanel({
               { key: 'tree', label: 'شجرة العيلة' },
               { key: 'albums', label: 'ألبومات الذكريات' },
               { key: 'events', label: 'المناسبات والأعياد' },
-              { key: 'chat', label: 'الدردشة والرسائل' },
+              { key: 'chat', label: 'الرسائل الخاصة' },
+              { key: 'groupChat', label: 'الرسائل الجماعية (مجموعة العيلة)' },
               { key: 'invites', label: 'أكواد الدعوة' },
               { key: 'modules', label: 'الاستطلاعات والوحدات المخصصة' },
             ] as const

@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   Sun,
   User as UserIcon,
+  Users,
 } from 'lucide-react';
 import type {
   AppConfig,
@@ -47,6 +48,7 @@ const NAV_ICONS: Record<string, typeof Home> = {
   albums: Images,
   events: CalendarDays,
   messages: MessageCircle,
+  group_chat: Users,
   modules: ClipboardList,
 };
 
@@ -92,6 +94,7 @@ export function Navbar({
     if (item.id === 'albums' && !appConfig.features.albums) return false;
     if (item.id === 'events' && !appConfig.features.events) return false;
     if (item.id === 'messages' && !appConfig.features.chat) return false;
+    if (item.id === 'group_chat' && appConfig.features.groupChat === false) return false;
     if (item.id === 'modules' && !appConfig.features.modules) return false;
     return true;
   });

@@ -340,7 +340,7 @@ service cloud.firestore {
         (data.type in ['reaction', 'comment', 'tag', 'post', 'event', 'join_request', 'message', 'friend_request', 'friend_accepted']) &&
         data.title is string && data.title.size() <= 140 &&
         isOptString(data, 'body', 300) &&
-        (data.targetPage in ['feed', 'tree', 'albums', 'events', 'messages', 'modules', 'admin']) &&
+        (data.targetPage in ['feed', 'tree', 'albums', 'events', 'messages', 'group_chat', 'modules', 'admin']) &&
         data.read is bool &&
         data.createdAt is timestamp;
     }

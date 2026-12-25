@@ -6,6 +6,7 @@ export type NavPage =
   | 'albums'
   | 'events'
   | 'messages'
+  | 'group_chat'
   | 'modules'
   | 'profile'
   | 'admin';
@@ -230,7 +231,7 @@ export interface AppNotification {
     | 'friend_accepted';
   title: string;
   body?: string;
-  targetPage: 'feed' | 'tree' | 'albums' | 'events' | 'messages' | 'admin' | 'modules';
+  targetPage: 'feed' | 'tree' | 'albums' | 'events' | 'messages' | 'group_chat' | 'admin' | 'modules';
   read: boolean;
   createdAt?: Timestamp | null;
 }
@@ -247,7 +248,7 @@ export interface Friendship {
 }
 
 export interface NavItemConfig {
-  id: 'feed' | 'tree' | 'albums' | 'events' | 'messages' | 'modules';
+  id: 'feed' | 'tree' | 'albums' | 'events' | 'messages' | 'group_chat' | 'modules';
   label: string;
   visible: boolean;
 }
@@ -257,6 +258,7 @@ export interface FeatureFlags {
   albums: boolean;
   events: boolean;
   chat: boolean;
+  groupChat: boolean;
   invites: boolean;
   modules: boolean;
 }
@@ -456,6 +458,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
     albums: true,
     events: true,
     chat: true,
+    groupChat: true,
     invites: true,
     modules: true,
   },
@@ -470,6 +473,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
     { id: 'albums', label: 'الألبومات', visible: true },
     { id: 'events', label: 'المناسبات', visible: true },
     { id: 'messages', label: 'الرسائل', visible: true },
+    { id: 'group_chat', label: 'الرسائل الجماعية', visible: true },
     { id: 'modules', label: 'استطلاعات', visible: true },
   ],
   storageLimitMb: 500,

@@ -220,7 +220,11 @@ function GweilyApp() {
           ...DEFAULT_APP_CONFIG,
           ...data,
           id: snap.id,
-          features: { ...DEFAULT_APP_CONFIG.features, ...(data.features || {}) },
+          features: {
+            ...DEFAULT_APP_CONFIG.features,
+            ...(data.features || {}),
+            groupChat: data.features?.groupChat !== false,
+          },
           announcement: {
             ...DEFAULT_APP_CONFIG.announcement,
             ...(data.announcement || {}),
@@ -242,10 +246,23 @@ function GweilyApp() {
             Array.isArray(data.generationLabels) && data.generationLabels.length > 0
               ? data.generationLabels
               : DEFAULT_APP_CONFIG.generationLabels,
-          navItems:
-            Array.isArray(data.navItems) && data.navItems.length > 0
-              ? data.navItems
-              : DEFAULT_APP_CONFIG.navItems,
+          navItems: (() => {
+            const loaded =
+              Array.isArray(data.navItems) && data.navItems.length > 0
+                ? [...data.navItems]
+                : [...DEFAULT_APP_CONFIG.navItems];
+            if (!loaded.some((item) => item.id === 'group_chat')) {
+              const msgIdx = loaded.findIndex((item) => item.id === 'messages');
+              const groupItem = {
+                id: 'group_chat' as const,
+                label: 'الرسائل الجماعية',
+                visible: true,
+              };
+              if (msgIdx >= 0) loaded.splice(msgIdx + 1, 0, groupItem);
+              else loaded.push(groupItem);
+            }
+            return loaded;
+          })(),
         });
       } else {
         setAppConfig(DEFAULT_APP_CONFIG);
@@ -918,6 +935,7 @@ function GweilyApp() {
     if (page === 'albums') return appConfig.features.albums;
     if (page === 'events') return appConfig.features.events;
     if (page === 'messages') return appConfig.features.chat;
+    if (page === 'group_chat') return appConfig.features.groupChat !== false;
     if (page === 'modules') return appConfig.features.modules;
     if (page === 'admin') return userCanAccessAdmin;
     return true;
@@ -1028,10 +1046,19 @@ function GweilyApp() {
 
           {effectivePage === 'messages' && appConfig.features.chat && (
             <MessagesPage
+              mode="direct"
               currentMember={currentMember}
               members={members}
               initialDirectTarget={directChatTarget}
               onClearInitialTarget={() => setDirectChatTarget(null)}
+            />
+          )}
+
+          {effectivePage === 'group_chat' && appConfig.features.groupChat !== false && (
+            <MessagesPage
+              mode="group"
+              currentMember={currentMember}
+              members={members}
             />
           )}
 
