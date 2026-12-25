@@ -6,8 +6,18 @@ export type NavPage =
   | 'albums'
   | 'events'
   | 'messages'
+  | 'modules'
   | 'profile'
   | 'admin';
+
+export type UserRole =
+  | 'super_admin'
+  | 'branch_admin'
+  | 'moderator'
+  | 'admin' // legacy alias treated as super_admin
+  | 'member';
+
+export type MemberStatus = 'approved' | 'pending' | 'suspended';
 
 export type ReactionType = 'like' | 'love' | 'haha' | 'support' | 'congrats';
 
@@ -29,7 +39,9 @@ export interface Member {
   bio?: string;
   birthday?: string; // MM-DD
   birthYear?: number;
-  role: 'admin' | 'member';
+  role: UserRole;
+  status?: MemberStatus;
+  customFields?: Record<string, string>;
   isSeeded?: boolean;
   isOnline?: boolean;
   hasWhatsapp?: boolean;
@@ -63,6 +75,8 @@ export interface InviteCode {
   familyId: 'gweily';
   code: string;
   label?: string;
+  branch?: string;
+  expiresAt?: string; // YYYY-MM-DD
   createdBy: string;
   maxUses: number;
   usesCount: number;
@@ -82,6 +96,9 @@ export interface Post {
   imageUrl?: string;
   feeling?: string;
   taggedMemberNames?: string[];
+  pinned?: boolean;
+  hidden?: boolean;
+  reportedCount?: number;
   commentCount: number;
   reactionCount: number;
   sharedFromAuthor?: string;
@@ -99,6 +116,7 @@ export interface Comment {
   authorColor: string;
   parentCommentId?: string;
   content: string;
+  hidden?: boolean;
   createdAt?: Timestamp | null;
 }
 
@@ -202,15 +220,211 @@ export interface AppNotification {
   type: 'reaction' | 'comment' | 'tag' | 'event' | 'join_request' | 'message';
   title: string;
   body?: string;
-  targetPage: 'feed' | 'tree' | 'albums' | 'events' | 'messages' | 'admin';
+  targetPage: 'feed' | 'tree' | 'albums' | 'events' | 'messages' | 'admin' | 'modules';
   read: boolean;
   createdAt?: Timestamp | null;
 }
 
-export const REACTION_META: Record<ReactionType, { label: string; short: string; colorClass: string }> = {
+export interface NavItemConfig {
+  id: 'feed' | 'tree' | 'albums' | 'events' | 'messages' | 'modules';
+  label: string;
+  visible: boolean;
+}
+
+export interface FeatureFlags {
+  tree: boolean;
+  albums: boolean;
+  events: boolean;
+  chat: boolean;
+  invites: boolean;
+  modules: boolean;
+}
+
+export interface AnnouncementBanner {
+  enabled: boolean;
+  text: string;
+  tone: 'info' | 'gold' | 'success';
+}
+
+export interface AppConfig {
+  id: string;
+  familyId: 'gweily';
+  familyTitle: string;
+  branches: string[];
+  generationLabels: string[];
+  activeReactions: ReactionType[];
+  reactionLabels: Record<ReactionType, string>;
+  features: FeatureFlags;
+  announcement: AnnouncementBanner;
+  navItems: NavItemConfig[];
+  storageLimitMb: number;
+  updatedBy?: string;
+  updatedAt?: Timestamp | null;
+}
+
+export interface FieldDefinition {
+  id: string;
+  familyId: 'gweily';
+  key: string;
+  label: string;
+  fieldType: 'text' | 'textarea' | 'date' | 'select' | 'number';
+  options?: string[];
+  visible: boolean;
+  required: boolean;
+  order: number;
+  createdBy: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface ContentReport {
+  id: string;
+  familyId: 'gweily';
+  targetType: 'post' | 'comment';
+  targetId: string;
+  postId: string;
+  targetExcerpt: string;
+  reason: string;
+  reporterId: string;
+  reporterName: string;
+  status: 'open' | 'resolved' | 'dismissed';
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface AuditLog {
+  id: string;
+  familyId: 'gweily';
+  actorId: string;
+  actorName: string;
+  actorRole: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  details?: string;
+  createdAt?: Timestamp | null;
+}
+
+export interface CustomModuleField {
+  id: string;
+  label: string;
+  type: 'text' | 'select' | 'number' | 'textarea';
+  options?: string[];
+}
+
+export interface CustomModule {
+  id: string;
+  familyId: 'gweily';
+  title: string;
+  description?: string;
+  moduleType: 'poll' | 'survey' | 'profile_section';
+  fields: CustomModuleField[];
+  active: boolean;
+  createdBy: string;
+  createdByName: string;
+  responseCount: number;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface ModuleResponse {
+  id: string;
+  moduleId: string;
+  respondentId: string;
+  respondentName: string;
+  answers: Record<string, string>;
+  createdAt?: Timestamp | null;
+}
+
+export interface ChangelogEntry {
+  id: string;
+  familyId: 'gweily';
+  title: string;
+  category: 'feature' | 'security' | 'schema' | 'ui';
+  status: 'done' | 'planned' | 'review';
+  notes?: string;
+  createdBy: string;
+  createdByName: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export const ROLE_LABELS: Record<UserRole, string> = {
+  super_admin: 'مدير عام (كبير العيلة)',
+  admin: 'مدير عام (كبير العيلة)',
+  branch_admin: 'مدير فرع',
+  moderator: 'مشرف محتوى',
+  member: 'فرد من العيلة',
+};
+
+export const REACTION_META: Record<
+  ReactionType,
+  { label: string; short: string; colorClass: string }
+> = {
   like: { label: 'إعجاب', short: 'أعجبني', colorClass: 'text-[#0F5C6E] dark:text-[#5BC0D1]' },
   love: { label: 'أحببته', short: 'أحببته', colorClass: 'text-[#B53D4D] dark:text-[#F08A98]' },
   haha: { label: 'أضحكني', short: 'أضحكني', colorClass: 'text-[#B38230] dark:text-[#DEB05B]' },
   support: { label: 'أدعمك', short: 'أدعمك', colorClass: 'text-[#2D6A4F] dark:text-[#74C69D]' },
   congrats: { label: 'مبروك', short: 'مبروك', colorClass: 'text-[#6A4C93] dark:text-[#C0A2E8]' },
 };
+
+export const DEFAULT_APP_CONFIG: AppConfig = {
+  id: 'main',
+  familyId: 'gweily',
+  familyTitle: 'جويلي',
+  branches: [
+    'الفرع الرئيسي - القاهرة',
+    'فرع المهندس طارق',
+    'فرع د. خالد',
+    'فرع سلمى',
+  ],
+  generationLabels: [
+    'الجيل الأول · الأجداد والمؤسسون',
+    'الجيل الثاني · الآباء والأعمام',
+    'الجيل الثالث · الأبناء والأحفاد',
+    'الجيل الرابع · الصغار',
+  ],
+  activeReactions: ['like', 'love', 'haha', 'support', 'congrats'],
+  reactionLabels: {
+    like: 'إعجاب',
+    love: 'أحببته',
+    haha: 'أضحكني',
+    support: 'أدعمك',
+    congrats: 'مبروك',
+  },
+  features: {
+    tree: true,
+    albums: true,
+    events: true,
+    chat: true,
+    invites: true,
+    modules: true,
+  },
+  announcement: {
+    enabled: false,
+    text: '',
+    tone: 'gold',
+  },
+  navItems: [
+    { id: 'feed', label: 'الرئيسية', visible: true },
+    { id: 'tree', label: 'الشجرة', visible: true },
+    { id: 'albums', label: 'الألبومات', visible: true },
+    { id: 'events', label: 'المناسبات', visible: true },
+    { id: 'messages', label: 'الرسائل', visible: true },
+    { id: 'modules', label: 'استطلاعات', visible: true },
+  ],
+  storageLimitMb: 500,
+};
+
+export function isSuperAdminRole(role?: UserRole): boolean {
+  return role === 'super_admin' || role === 'admin';
+}
+
+export function isAdminOrModeratorRole(role?: UserRole): boolean {
+  return (
+    role === 'super_admin' ||
+    role === 'admin' ||
+    role === 'branch_admin' ||
+    role === 'moderator'
+  );
+}

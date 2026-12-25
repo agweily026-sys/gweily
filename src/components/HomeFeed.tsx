@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   addDoc,
   collection,
@@ -14,20 +14,25 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import {
+  EyeOff,
+  Flag,
   Heart,
   Image as ImageIcon,
   MessageSquare,
   PartyPopper,
+  Pin,
   Send,
   Share2,
   Smile,
   Sparkles,
   ThumbsUp,
   Trash2,
+  Upload,
   UserCheck,
   X,
 } from 'lucide-react';
 import { ASSETS, FAMILY_ID, FEELINGS } from '../lib/assets';
+import { logAuditAction } from '../lib/audit';
 import {
   db,
   formatRelativeArabic,
@@ -35,8 +40,10 @@ import {
   OperationType,
   sanitizeImageUrl,
 } from '../lib/firebase';
+import { formatBytesArabic, uploadCompressedFamilyImage } from '../lib/imageUpload';
 import {
   REACTION_META,
+  type AppConfig,
   type Comment,
   type Member,
   type Post,
@@ -46,7 +53,8 @@ import { Avatar, SafeImage } from './Avatar';
 
 interface HomeFeedProps {
   currentMember: Member;
-  isAdmin: boolean;
+  isModeratorOrAdmin: boolean;
+  appConfig: AppConfig;
   members: Member[];
   posts: Post[];
   searchQuery: string;
@@ -69,7 +77,8 @@ const PRESET_PHOTOS = [
 
 export function HomeFeed({
   currentMember,
-  isAdmin,
+  isModeratorOrAdmin,
+  appConfig,
   members,
   posts,
   searchQuery,
@@ -82,22 +91,50 @@ export function HomeFeed({
 }: HomeFeedProps) {
   const [content, setContent] = useState('');
   const [imageUrl, setImageUrl] = useState('');
+  const [uploadNote, setUploadNote] = useState('');
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [showImagePicker, setShowImagePicker] = useState(false);
   const [feeling, setFeeling] = useState('');
   const [showFeelingPicker, setShowFeelingPicker] = useState(false);
   const [taggedNames, setTaggedNames] = useState<string[]>([]);
   const [showTagPicker, setShowTagPicker] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const filteredPosts = posts.filter((p) => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.trim().toLowerCase();
-    return (
-      p.content.toLowerCase().includes(q) ||
-      p.authorName.toLowerCase().includes(q) ||
-      (p.feeling || '').toLowerCase().includes(q)
-    );
-  });
+  const visiblePosts = [...posts]
+    .filter((p) => isModeratorOrAdmin || !p.hidden)
+    .filter((p) => {
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.trim().toLowerCase();
+      return (
+        p.content.toLowerCase().includes(q) ||
+        p.authorName.toLowerCase().includes(q) ||
+        (p.feeling || '').toLowerCase().includes(q)
+      );
+    })
+    .sort((a, b) => {
+      if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+      return (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0);
+    });
+
+  async function handleFileSelect(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingImage(true);
+    setUploadNote('');
+    try {
+      const result = await uploadCompressedFamilyImage(file);
+      setImageUrl(result.url);
+      setUploadNote(
+        `تم ضغط الصورة بنجاح (${formatBytesArabic(result.originalBytes)} ← ${formatBytesArabic(result.compressedBytes)})`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'تعذر رفع الصورة. يمكنك اختيار صورة من المكتبة أو رابط https.');
+    } finally {
+      setUploadingImage(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  }
 
   async function handleCreatePost(e: FormEvent) {
     e.preventDefault();
@@ -116,6 +153,9 @@ export function HomeFeed({
         content: text.slice(0, 2000),
         commentCount: 0,
         reactionCount: 0,
+        pinned: false,
+        hidden: false,
+        reportedCount: 0,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
@@ -126,6 +166,7 @@ export function HomeFeed({
       await addDoc(collection(db, 'posts'), payload);
       setContent('');
       setImageUrl('');
+      setUploadNote('');
       setFeeling('');
       setTaggedNames([]);
       setShowImagePicker(false);
@@ -162,18 +203,12 @@ export function HomeFeed({
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F5F7] dark:bg-[#0D131C] border border-transparent focus:border-[#0F5C6E] dark:focus:border-[#DEB05B] text-sm leading-relaxed resize-none focus:outline-none transition-colors"
               />
 
-              {/* Selected metadata line (unboxed) */}
               {(feeling || taggedNames.length > 0) && (
                 <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#5A6778] dark:text-[#9AA8BC]">
                   {feeling && (
                     <span className="inline-flex items-center gap-1">
                       <span>يشعر بـ {feeling}</span>
-                      <button
-                        type="button"
-                        onClick={() => setFeeling('')}
-                        className="text-[#8C99AA] hover:text-[#9B2C2C] cursor-pointer"
-                        aria-label="إزالة الشعور"
-                      >
+                      <button type="button" onClick={() => setFeeling('')} className="hover:text-[#9B2C2C] cursor-pointer" aria-label="إزالة الشعور">
                         <X className="w-3 h-3" />
                       </button>
                     </span>
@@ -182,12 +217,7 @@ export function HomeFeed({
                   {taggedNames.length > 0 && (
                     <span className="inline-flex items-center gap-1">
                       <span>مع: {taggedNames.join('، ')}</span>
-                      <button
-                        type="button"
-                        onClick={() => setTaggedNames([])}
-                        className="text-[#8C99AA] hover:text-[#9B2C2C] cursor-pointer"
-                        aria-label="إزالة الإشارات"
-                      >
+                      <button type="button" onClick={() => setTaggedNames([])} className="hover:text-[#9B2C2C] cursor-pointer" aria-label="إزالة الإشارات">
                         <X className="w-3 h-3" />
                       </button>
                     </span>
@@ -195,7 +225,6 @@ export function HomeFeed({
                 </div>
               )}
 
-              {/* Image preview */}
               {imageUrl && (
                 <div className="mt-3 relative rounded-xl overflow-hidden border border-[#E4E7EC] dark:border-[#243245]">
                   <SafeImage
@@ -206,7 +235,10 @@ export function HomeFeed({
                   />
                   <button
                     type="button"
-                    onClick={() => setImageUrl('')}
+                    onClick={() => {
+                      setImageUrl('');
+                      setUploadNote('');
+                    }}
                     aria-label="حذف الصورة"
                     className="absolute top-2.5 left-2.5 w-8 h-8 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 cursor-pointer"
                   >
@@ -214,38 +246,55 @@ export function HomeFeed({
                   </button>
                 </div>
               )}
+              {uploadNote && (
+                <p className="mt-1.5 text-[11px] text-[#1E634B] dark:text-[#74C69D]">
+                  {uploadNote}
+                </p>
+              )}
             </div>
           </div>
 
-          {/* Optional pickers */}
           {showImagePicker && (
             <div className="mt-4 pt-3 border-t border-[#F0F2F5] dark:border-[#223042] space-y-2.5">
-              <input
-                type="url"
-                value={imageUrl}
-                onChange={(e) => setImageUrl(e.target.value)}
-                placeholder="ألصق رابط صورة آمن (https://...) أو اختر من مكتبة العيلة أدناه"
-                dir="ltr"
-                className="w-full px-3 py-2 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-xs focus:outline-none focus:border-[#0F5C6E]"
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleFileSelect}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={uploadingImage}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="px-3.5 py-2 rounded-xl bg-[#0F5C6E]/10 dark:bg-[#DEB05B]/15 text-[#0F5C6E] dark:text-[#DEB05B] text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{uploadingImage ? 'جاري الضغط والرفع...' : 'رفع صورة مضغوطة (JPG/PNG/WebP)'}</span>
+                </button>
+                <input
+                  type="url"
+                  value={imageUrl}
+                  onChange={(e) => setImageUrl(e.target.value)}
+                  placeholder="أو رابط صورة آمن (https://...)"
+                  dir="ltr"
+                  className="flex-1 min-w-[200px] px-3 py-2 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-xs focus:outline-none focus:border-[#0F5C6E]"
+                />
+              </div>
               <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                 {PRESET_PHOTOS.map((preset) => (
                   <button
                     key={preset.url}
                     type="button"
                     onClick={() => setImageUrl(preset.url)}
-                    className={`rounded-lg overflow-hidden border text-[10px] cursor-pointer transition-all ${
+                    className={`rounded-lg overflow-hidden border cursor-pointer transition-all ${
                       imageUrl === preset.url
                         ? 'border-[#0F5C6E] ring-2 ring-[#0F5C6E]/30'
                         : 'border-[#E4E7EC] dark:border-[#243245] hover:opacity-85'
                     }`}
                   >
-                    <SafeImage
-                      src={preset.url}
-                      alt={preset.label}
-                      className="w-full h-12 object-cover"
-                      aspectClass="h-12"
-                    />
+                    <SafeImage src={preset.url} alt={preset.label} className="w-full h-12 object-cover" aspectClass="h-12" />
                   </button>
                 ))}
               </div>
@@ -262,10 +311,10 @@ export function HomeFeed({
                     setFeeling(f);
                     setShowFeelingPicker(false);
                   }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
                     feeling === f
                       ? 'bg-[#0F5C6E] text-white'
-                      : 'bg-[#F2F4F7] dark:bg-[#1E2A3A] text-[#3C4A5B] dark:text-[#CBD5E1] hover:bg-[#E6EAF0] dark:hover:bg-[#28384D]'
+                      : 'bg-[#F2F4F7] dark:bg-[#1E2A3A] text-[#3C4A5B] dark:text-[#CBD5E1]'
                   }`}
                 >
                   {f}
@@ -277,7 +326,7 @@ export function HomeFeed({
           {showTagPicker && (
             <div className="mt-4 pt-3 border-t border-[#F0F2F5] dark:border-[#223042] flex flex-wrap gap-2">
               {members
-                .filter((m) => m.id !== currentMember.id)
+                .filter((m) => m.id !== currentMember.id && m.status !== 'suspended')
                 .map((m) => {
                   const selected = taggedNames.includes(m.fullName);
                   return (
@@ -293,7 +342,7 @@ export function HomeFeed({
                               : prev
                         );
                       }}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
                         selected
                           ? 'bg-[#1B2D45] dark:bg-[#C8963E] text-white dark:text-[#0D131C]'
                           : 'bg-[#F2F4F7] dark:bg-[#1E2A3A] text-[#3C4A5B] dark:text-[#CBD5E1]'
@@ -306,7 +355,6 @@ export function HomeFeed({
             </div>
           )}
 
-          {/* Action bar */}
           <div className="mt-4 pt-3 border-t border-[#F0F2F5] dark:border-[#223042] flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1 sm:gap-2">
               <button
@@ -331,7 +379,7 @@ export function HomeFeed({
                 className="px-3 py-2 rounded-xl text-xs font-medium text-[#4F5D6E] dark:text-[#CBD5E1] hover:bg-[#F2F4F7] dark:hover:bg-[#1E2A3A] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <Smile className="w-4 h-4 text-[#B38230] dark:text-[#DEB05B]" />
-                <span>شعور / نشاط</span>
+                <span>شعور</span>
               </button>
               <button
                 type="button"
@@ -343,13 +391,13 @@ export function HomeFeed({
                 className="px-3 py-2 rounded-xl text-xs font-medium text-[#4F5D6E] dark:text-[#CBD5E1] hover:bg-[#F2F4F7] dark:hover:bg-[#1E2A3A] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <UserCheck className="w-4 h-4 text-[#2D6A4F] dark:text-[#74C69D]" />
-                <span>إشارة لقريب</span>
+                <span>إشارة</span>
               </button>
             </div>
             <button
               type="submit"
-              disabled={submitting || (!content.trim() && !imageUrl.trim())}
-              className="px-5 py-2 rounded-xl bg-[#1B2D45] dark:bg-[#C8963E] text-white dark:text-[#0D131C] text-xs font-semibold hover:opacity-90 disabled:opacity-40 transition-opacity cursor-pointer whitespace-nowrap"
+              disabled={submitting || uploadingImage || (!content.trim() && !imageUrl.trim())}
+              className="px-5 py-2 rounded-xl bg-[#1B2D45] dark:bg-[#C8963E] text-white dark:text-[#0D131C] text-xs font-semibold hover:opacity-90 disabled:opacity-40 cursor-pointer whitespace-nowrap"
             >
               {submitting ? 'جاري النشر...' : 'نشر'}
             </button>
@@ -357,42 +405,25 @@ export function HomeFeed({
         </form>
       </section>
 
-      {/* Feed stream */}
       {loadingPosts && posts.length === 0 ? (
-        <div className="space-y-4">
-          {[1, 2].map((i) => (
-            <div
-              key={i}
-              className="bg-white dark:bg-[#151E2B] border border-[#E4E7EC] dark:border-[#243245] rounded-2xl p-5 animate-pulse space-y-3"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-full bg-[#E4E7EC] dark:bg-[#243245]" />
-                <div className="space-y-2 flex-1">
-                  <div className="h-3 w-32 bg-[#E4E7EC] dark:bg-[#243245] rounded" />
-                  <div className="h-2.5 w-20 bg-[#F0F2F5] dark:bg-[#1E2A3A] rounded" />
-                </div>
-              </div>
-              <div className="h-16 w-full bg-[#F0F2F5] dark:bg-[#1E2A3A] rounded-xl" />
-            </div>
-          ))}
+        <div className="bg-white dark:bg-[#151E2B] border border-[#E4E7EC] dark:border-[#243245] rounded-2xl p-8 text-center text-xs text-[#6B7A8D]">
+          جاري تحميل أخبار العيلة...
         </div>
-      ) : filteredPosts.length === 0 ? (
+      ) : visiblePosts.length === 0 ? (
         <div className="bg-white dark:bg-[#151E2B] border border-[#E4E7EC] dark:border-[#243245] rounded-2xl p-10 text-center">
           <p className="text-sm font-semibold text-[#1B2D45] dark:text-white mb-1">
             لا توجد منشورات مطابقة حالياً
           </p>
-          <p className="text-xs text-[#5A6778] dark:text-[#9AA8BC]">
-            ابدأ بنشر أول خبر أو ذكرى جميلة لتشاركها مع أفراد عائلة جويلي.
-          </p>
         </div>
       ) : (
         <div className="space-y-5">
-          {filteredPosts.map((post) => (
+          {visiblePosts.map((post) => (
             <PostCard
               key={post.id}
               post={post}
               currentMember={currentMember}
-              isAdmin={isAdmin}
+              isModeratorOrAdmin={isModeratorOrAdmin}
+              appConfig={appConfig}
               onOpenProfile={onOpenProfile}
               onRefreshFeed={onPostsChange}
               onNotify={onNotify}
@@ -418,7 +449,8 @@ export function HomeFeed({
 interface PostCardProps {
   post: Post;
   currentMember: Member;
-  isAdmin: boolean;
+  isModeratorOrAdmin: boolean;
+  appConfig: AppConfig;
   onOpenProfile: (memberId: string) => void;
   onRefreshFeed: () => Promise<void>;
   onNotify: (msg: string) => void;
@@ -435,7 +467,8 @@ const REACTION_ICONS: Record<ReactionType, typeof ThumbsUp> = {
 export function PostCard({
   post,
   currentMember,
-  isAdmin,
+  isModeratorOrAdmin,
+  appConfig,
   onOpenProfile,
   onRefreshFeed,
   onNotify,
@@ -449,7 +482,13 @@ export function PostCard({
   const [loadingComments, setLoadingComments] = useState(false);
   const [commentText, setCommentText] = useState('');
   const [replyToId, setReplyToId] = useState<string | null>(null);
+  const [showReportForm, setShowReportForm] = useState(false);
+  const [reportReason, setReportReason] = useState('محتوى غير مناسب للعيلة');
   const [deleting, setDeleting] = useState(false);
+
+  const activeReactions = (appConfig.activeReactions?.length
+    ? appConfig.activeReactions
+    : (['like', 'love', 'haha', 'support', 'congrats'] as ReactionType[])) as ReactionType[];
 
   useEffect(() => {
     setLocalReactionCount(post.reactionCount);
@@ -478,9 +517,7 @@ export function PostCard({
   async function toggleComments() {
     const next = !commentsOpen;
     setCommentsOpen(next);
-    if (next && comments.length === 0) {
-      await loadComments();
-    }
+    if (next && comments.length === 0) await loadComments();
   }
 
   async function handleReact(type: ReactionType) {
@@ -492,10 +529,7 @@ export function PostCard({
         setMyReaction(null);
         setLocalReactionCount((c) => Math.max(0, c - 1));
         await deleteDoc(reactionRef);
-        await updateDoc(postRef, {
-          reactionCount: increment(-1),
-          updatedAt: serverTimestamp(),
-        });
+        await updateDoc(postRef, { reactionCount: increment(-1), updatedAt: serverTimestamp() });
       } else {
         const wasNull = myReaction === null;
         setMyReaction(type);
@@ -507,10 +541,7 @@ export function PostCard({
           updatedAt: serverTimestamp(),
         });
         if (wasNull) {
-          await updateDoc(postRef, {
-            reactionCount: increment(1),
-            updatedAt: serverTimestamp(),
-          });
+          await updateDoc(postRef, { reactionCount: increment(1), updatedAt: serverTimestamp() });
         }
       }
     } catch (err) {
@@ -522,7 +553,6 @@ export function PostCard({
     e.preventDefault();
     const text = commentText.trim();
     if (!text) return;
-
     try {
       const payload: Record<string, unknown> = {
         postId: post.id,
@@ -531,10 +561,10 @@ export function PostCard({
         authorInitials: currentMember.initials,
         authorColor: currentMember.avatarColor,
         content: text.slice(0, 800),
+        hidden: false,
         createdAt: serverTimestamp(),
       };
       if (replyToId) payload.parentCommentId = replyToId;
-
       await addDoc(collection(db, 'posts', post.id, 'comments'), payload);
       await updateDoc(doc(db, 'posts', post.id), {
         commentCount: increment(1),
@@ -561,6 +591,9 @@ export function PostCard({
         sharedFromAuthor: post.authorName.slice(0, 100),
         sharedFromContent: post.content.slice(0, 600),
         ...(post.imageUrl ? { imageUrl: post.imageUrl } : {}),
+        pinned: false,
+        hidden: false,
+        reportedCount: 0,
         commentCount: 0,
         reactionCount: 0,
         createdAt: serverTimestamp(),
@@ -573,10 +606,78 @@ export function PostCard({
     }
   }
 
+  async function handleTogglePin() {
+    try {
+      await updateDoc(doc(db, 'posts', post.id), {
+        pinned: !post.pinned,
+        updatedAt: serverTimestamp(),
+      });
+      await logAuditAction(
+        currentMember,
+        post.pinned ? 'إلغاء تثبيت منشور' : 'تثبيت منشور',
+        'post',
+        post.id
+      );
+      onNotify(post.pinned ? 'تم إلغاء تثبيت المنشور.' : 'تم تثبيت المنشور في أعلى الخلاصة.');
+      await onRefreshFeed();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `posts/${post.id}`);
+    }
+  }
+
+  async function handleToggleHide() {
+    try {
+      await updateDoc(doc(db, 'posts', post.id), {
+        hidden: !post.hidden,
+        updatedAt: serverTimestamp(),
+      });
+      await logAuditAction(
+        currentMember,
+        post.hidden ? 'إظهار منشور' : 'إخفاء منشور',
+        'post',
+        post.id
+      );
+      onNotify(post.hidden ? 'تم إعادة إظهار المنشور.' : 'تم إخفاء المنشور عن الأعضاء.');
+      await onRefreshFeed();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `posts/${post.id}`);
+    }
+  }
+
+  async function handleReportSubmit(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await addDoc(collection(db, 'reports'), {
+        familyId: FAMILY_ID,
+        targetType: 'post',
+        targetId: post.id,
+        postId: post.id,
+        targetExcerpt: (post.content || 'منشور مصوّر').slice(0, 300),
+        reason: reportReason.slice(0, 200),
+        reporterId: currentMember.id,
+        reporterName: currentMember.fullName,
+        status: 'open',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await updateDoc(doc(db, 'posts', post.id), {
+        reportedCount: increment(1),
+        updatedAt: serverTimestamp(),
+      });
+      setShowReportForm(false);
+      onNotify('تم إرسال البلاغ للمراجعة من المشرفين.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'reports');
+    }
+  }
+
   async function handleDelete() {
     setDeleting(true);
     try {
       await deleteDoc(doc(db, 'posts', post.id));
+      if (isModeratorOrAdmin) {
+        await logAuditAction(currentMember, 'حذف منشور', 'post', post.id, post.content.slice(0, 100));
+      }
       onNotify('تم حذف المنشور بنجاح.');
       await onRefreshFeed();
     } catch (err) {
@@ -586,26 +687,39 @@ export function PostCard({
     }
   }
 
-  const rootComments = comments.filter((c) => !c.parentCommentId);
-  const canDelete = isAdmin || post.authorId === currentMember.id;
+  const rootComments = comments.filter((c) => !c.parentCommentId && (isModeratorOrAdmin || !c.hidden));
+  const canDelete = isModeratorOrAdmin || post.authorId === currentMember.id;
   const ActiveReactionIcon = myReaction ? REACTION_ICONS[myReaction] : ThumbsUp;
 
   return (
-    <article className="bg-white dark:bg-[#151E2B] border border-[#E4E7EC] dark:border-[#243245] rounded-2xl overflow-hidden">
-      {/* Header */}
+    <article
+      className={`bg-white dark:bg-[#151E2B] border rounded-2xl overflow-hidden ${
+        post.hidden
+          ? 'border-[#E5B8B8] dark:border-[#632D35] opacity-80'
+          : 'border-[#E4E7EC] dark:border-[#243245]'
+      }`}
+    >
+      {(post.pinned || post.hidden) && (
+        <div className="px-5 py-2 bg-[#F8F6F0] dark:bg-[#1D2430] border-b border-[#E4E7EC] dark:border-[#243245] text-[11px] font-medium text-[#8A6115] dark:text-[#DEB05B] flex items-center gap-3">
+          {post.pinned && (
+            <span className="inline-flex items-center gap-1">
+              <Pin className="w-3 h-3" />
+              <span>منشور مثبّت</span>
+            </span>
+          )}
+          {post.hidden && (
+            <span className="inline-flex items-center gap-1 text-[#9B2C2C] dark:text-[#F4A1AA]">
+              <EyeOff className="w-3 h-3" />
+              <span>مخفي عن الأعضاء</span>
+            </span>
+          )}
+        </div>
+      )}
+
       <div className="p-5 pb-3 flex items-start justify-between gap-3">
         <div className="flex items-start gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={() => onOpenProfile(post.authorId)}
-            className="cursor-pointer shrink-0"
-          >
-            <Avatar
-              initials={post.authorInitials}
-              color={post.authorColor}
-              name={post.authorName}
-              size="md"
-            />
+          <button type="button" onClick={() => onOpenProfile(post.authorId)} className="cursor-pointer shrink-0">
+            <Avatar initials={post.authorInitials} color={post.authorColor} name={post.authorName} size="md" />
           </button>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-1.5 text-sm">
@@ -625,34 +739,82 @@ export function PostCard({
             <p className="text-xs text-[#6B7A8D] dark:text-[#8E9EB3] mt-0.5">
               {formatRelativeArabic(post.createdAt?.toDate?.())}
               {post.taggedMemberNames && post.taggedMemberNames.length > 0 && (
-                <>
-                  {' '}· مع {post.taggedMemberNames.join('، ')}
-                </>
+                <> · مع {post.taggedMemberNames.join('، ')}</>
               )}
             </p>
           </div>
         </div>
-        {canDelete && (
-          <button
-            type="button"
-            onClick={handleDelete}
-            disabled={deleting}
-            aria-label="حذف المنشور"
-            className="p-2 rounded-lg text-[#7A889B] hover:text-[#9B2C2C] hover:bg-[#FDF2F2] dark:hover:bg-[#2F1A1E] transition-colors cursor-pointer"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
-        )}
+        <div className="flex items-center gap-1 shrink-0">
+          {isModeratorOrAdmin && (
+            <>
+              <button
+                type="button"
+                onClick={handleTogglePin}
+                aria-label="تثبيت المنشور"
+                className={`p-1.5 rounded-lg hover:bg-[#F2F4F7] dark:hover:bg-[#1E2A3A] cursor-pointer ${
+                  post.pinned ? 'text-[#B38230] dark:text-[#DEB05B]' : 'text-[#7A889B]'
+                }`}
+              >
+                <Pin className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleHide}
+                aria-label="إخفاء المنشور"
+                className="p-1.5 rounded-lg text-[#7A889B] hover:bg-[#F2F4F7] dark:hover:bg-[#1E2A3A] cursor-pointer"
+              >
+                <EyeOff className="w-4 h-4" />
+              </button>
+            </>
+          )}
+          {!isModeratorOrAdmin && post.authorId !== currentMember.id && (
+            <button
+              type="button"
+              onClick={() => setShowReportForm((v) => !v)}
+              aria-label="إبلاغ عن المنشور"
+              className="p-1.5 rounded-lg text-[#7A889B] hover:text-[#B38230] hover:bg-[#F2F4F7] dark:hover:bg-[#1E2A3A] cursor-pointer"
+            >
+              <Flag className="w-4 h-4" />
+            </button>
+          )}
+          {canDelete && (
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={deleting}
+              aria-label="حذف المنشور"
+              className="p-1.5 rounded-lg text-[#7A889B] hover:text-[#9B2C2C] hover:bg-[#FDF2F2] dark:hover:bg-[#2F1A1E] cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Body text */}
+      {showReportForm && (
+        <form onSubmit={handleReportSubmit} className="mx-5 mb-3 p-3 rounded-xl bg-[#FEF9EC] dark:bg-[#292214] border border-[#EED79C] dark:border-[#5C4920] flex flex-wrap gap-2 items-center">
+          <input
+            type="text"
+            value={reportReason}
+            onChange={(e) => setReportReason(e.target.value)}
+            required
+            className="flex-1 min-w-[160px] px-3 py-1.5 rounded-lg bg-white dark:bg-[#151E2B] border border-[#DCE1E8] dark:border-[#243245] text-xs"
+          />
+          <button type="submit" className="px-3 py-1.5 rounded-lg bg-[#B38230] text-white text-xs font-semibold cursor-pointer">
+            إرسال البلاغ
+          </button>
+          <button type="button" onClick={() => setShowReportForm(false)} className="px-2 py-1 text-xs text-[#5A6778] cursor-pointer">
+            إلغاء
+          </button>
+        </form>
+      )}
+
       {post.content && (
         <p className="px-5 pb-3 text-[15px] text-[#1F2D3D] dark:text-[#E6EDF5] leading-relaxed whitespace-pre-line">
           {post.content}
         </p>
       )}
 
-      {/* Shared excerpt */}
       {post.sharedFromAuthor && (
         <div className="mx-5 mb-3 p-3.5 rounded-xl bg-[#F4F6F9] dark:bg-[#0F1621] border border-[#E4E7EC] dark:border-[#243245]">
           <p className="text-xs font-bold text-[#1B2D45] dark:text-white mb-1">
@@ -664,45 +826,37 @@ export function PostCard({
         </div>
       )}
 
-      {/* Post image */}
       {post.imageUrl && (
         <div className="w-full bg-[#E8EDF2] dark:bg-[#0D131C]">
-          <SafeImage
-            src={post.imageUrl}
-            alt={`صورة منشور ${post.authorName}`}
-            className="w-full max-h-[460px] object-cover"
-            aspectClass="aspect-[16/10]"
-          />
+          <SafeImage src={post.imageUrl} alt={`صورة منشور ${post.authorName}`} className="w-full max-h-[460px] object-cover" aspectClass="aspect-[16/10]" />
         </div>
       )}
 
-      {/* Quiet counts line */}
       <div className="px-5 py-2.5 flex items-center justify-between text-xs text-[#6B7A8D] dark:text-[#9AA8BC] tabular-nums">
         <span>{localReactionCount} تفاعل</span>
-        <button
-          type="button"
-          onClick={toggleComments}
-          className="hover:underline cursor-pointer"
-        >
+        <button type="button" onClick={toggleComments} className="hover:underline cursor-pointer">
           {localCommentCount} تعليق
         </button>
       </div>
 
-      {/* Actions row */}
       <div className="mx-5 border-t border-[#F0F2F5] dark:border-[#223042] py-1.5 grid grid-cols-3 gap-1 relative">
         <div className="relative">
           <button
             type="button"
-            onClick={() => handleReact(myReaction || 'like')}
+            onClick={() => handleReact(myReaction || activeReactions[0] || 'like')}
             onMouseEnter={() => setShowReactionsMenu(true)}
-            className={`w-full py-2 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`w-full py-2 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer ${
               myReaction
                 ? REACTION_META[myReaction].colorClass
                 : 'text-[#4F5D6E] dark:text-[#CBD5E1] hover:bg-[#F4F5F7] dark:hover:bg-[#1E2A3A]'
             }`}
           >
             <ActiveReactionIcon className="w-4 h-4" />
-            <span>{myReaction ? REACTION_META[myReaction].short : 'إعجاب'}</span>
+            <span>
+              {myReaction
+                ? appConfig.reactionLabels?.[myReaction] || REACTION_META[myReaction].short
+                : appConfig.reactionLabels?.like || 'إعجاب'}
+            </span>
           </button>
 
           {showReactionsMenu && (
@@ -710,17 +864,20 @@ export function PostCard({
               onMouseLeave={() => setShowReactionsMenu(false)}
               className="absolute bottom-full right-0 mb-1.5 bg-white dark:bg-[#1B2636] border border-[#DCE1E8] dark:border-[#2D3E54] rounded-2xl shadow-xl p-1.5 flex items-center gap-1 z-20"
             >
-              {(Object.keys(REACTION_META) as ReactionType[]).map((type) => {
-                const RIcon = REACTION_ICONS[type];
+              {activeReactions.map((type) => {
+                const RIcon = REACTION_ICONS[type] || ThumbsUp;
+                const label = appConfig.reactionLabels?.[type] || REACTION_META[type]?.label || type;
                 return (
                   <button
                     key={type}
                     type="button"
                     onClick={() => handleReact(type)}
-                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1 hover:bg-[#F4F5F7] dark:hover:bg-[#243245] whitespace-nowrap cursor-pointer ${REACTION_META[type].colorClass}`}
+                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1 hover:bg-[#F4F5F7] dark:hover:bg-[#243245] whitespace-nowrap cursor-pointer ${
+                      REACTION_META[type]?.colorClass || ''
+                    }`}
                   >
                     <RIcon className="w-3.5 h-3.5" />
-                    <span>{REACTION_META[type].label}</span>
+                    <span>{label}</span>
                   </button>
                 );
               })}
@@ -731,7 +888,7 @@ export function PostCard({
         <button
           type="button"
           onClick={toggleComments}
-          className="w-full py-2 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold text-[#4F5D6E] dark:text-[#CBD5E1] hover:bg-[#F4F5F7] dark:hover:bg-[#1E2A3A] transition-colors cursor-pointer"
+          className="w-full py-2 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold text-[#4F5D6E] dark:text-[#CBD5E1] hover:bg-[#F4F5F7] dark:hover:bg-[#1E2A3A] cursor-pointer"
         >
           <MessageSquare className="w-4 h-4" />
           <span>تعليق</span>
@@ -740,74 +897,46 @@ export function PostCard({
         <button
           type="button"
           onClick={handleShare}
-          className="w-full py-2 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold text-[#4F5D6E] dark:text-[#CBD5E1] hover:bg-[#F4F5F7] dark:hover:bg-[#1E2A3A] transition-colors cursor-pointer"
+          className="w-full py-2 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold text-[#4F5D6E] dark:text-[#CBD5E1] hover:bg-[#F4F5F7] dark:hover:bg-[#1E2A3A] cursor-pointer"
         >
           <Share2 className="w-4 h-4" />
           <span>مشاركة</span>
         </button>
       </div>
 
-      {/* Comments Section */}
       {commentsOpen && (
         <div className="px-5 pb-5 pt-3 border-t border-[#F0F2F5] dark:border-[#223042] bg-[#FAFBFC] dark:bg-[#121A26] space-y-3">
           {loadingComments ? (
-            <p className="text-xs text-[#6B7A8D] dark:text-[#9AA8BC]">جاري تحميل التعليقات...</p>
+            <p className="text-xs text-[#6B7A8D]">جاري تحميل التعليقات...</p>
           ) : rootComments.length === 0 ? (
-            <p className="text-xs text-[#6B7A8D] dark:text-[#9AA8BC]">
-              لا توجد تعليقات بعد. كن أول من يعلّق!
-            </p>
+            <p className="text-xs text-[#6B7A8D]">لا توجد تعليقات بعد.</p>
           ) : (
             <div className="space-y-3">
               {rootComments.map((c) => {
-                const replies = comments.filter((r) => r.parentCommentId === c.id);
+                const replies = comments.filter((r) => r.parentCommentId === c.id && (isModeratorOrAdmin || !r.hidden));
                 return (
                   <div key={c.id} className="space-y-2">
                     <div className="flex items-start gap-2.5">
-                      <Avatar
-                        initials={c.authorInitials}
-                        color={c.authorColor}
-                        name={c.authorName}
-                        size="xs"
-                      />
+                      <Avatar initials={c.authorInitials} color={c.authorColor} name={c.authorName} size="xs" />
                       <div className="flex-1 min-w-0">
                         <div className="bg-white dark:bg-[#1B2636] border border-[#E4E7EC] dark:border-[#263447] rounded-xl px-3.5 py-2">
-                          <p className="text-xs font-bold text-[#1B2D45] dark:text-white">
-                            {c.authorName}
-                          </p>
-                          <p className="text-xs text-[#2C3A4B] dark:text-[#DFE6EE] mt-0.5 leading-relaxed">
-                            {c.content}
-                          </p>
+                          <p className="text-xs font-bold text-[#1B2D45] dark:text-white">{c.authorName}</p>
+                          <p className="text-xs text-[#2C3A4B] dark:text-[#DFE6EE] mt-0.5 leading-relaxed">{c.content}</p>
                         </div>
                         <div className="flex items-center gap-3 mt-1 px-1 text-[11px] text-[#6B7A8D]">
                           <span>{formatRelativeArabic(c.createdAt?.toDate?.())}</span>
-                          <button
-                            type="button"
-                            onClick={() => setReplyToId(c.id)}
-                            className="font-semibold hover:text-[#0F5C6E] dark:hover:text-[#DEB05B] cursor-pointer"
-                          >
-                            رد
-                          </button>
+                          <button type="button" onClick={() => setReplyToId(c.id)} className="font-semibold hover:text-[#0F5C6E] cursor-pointer">رد</button>
                         </div>
                       </div>
                     </div>
-
                     {replies.length > 0 && (
                       <div className="mr-8 space-y-2">
                         {replies.map((rep) => (
                           <div key={rep.id} className="flex items-start gap-2">
-                            <Avatar
-                              initials={rep.authorInitials}
-                              color={rep.authorColor}
-                              name={rep.authorName}
-                              size="xs"
-                            />
+                            <Avatar initials={rep.authorInitials} color={rep.authorColor} name={rep.authorName} size="xs" />
                             <div className="bg-white dark:bg-[#1B2636] border border-[#E4E7EC] dark:border-[#263447] rounded-xl px-3 py-1.5 flex-1">
-                              <p className="text-xs font-bold text-[#1B2D45] dark:text-white">
-                                {rep.authorName}
-                              </p>
-                              <p className="text-xs text-[#2C3A4B] dark:text-[#DFE6EE] mt-0.5">
-                                {rep.content}
-                              </p>
+                              <p className="text-xs font-bold text-[#1B2D45] dark:text-white">{rep.authorName}</p>
+                              <p className="text-xs text-[#2C3A4B] dark:text-[#DFE6EE] mt-0.5">{rep.content}</p>
                             </div>
                           </div>
                         ))}
@@ -819,39 +948,24 @@ export function PostCard({
             </div>
           )}
 
-          {/* New Comment Input */}
           <form onSubmit={handleAddComment} className="flex items-center gap-2 pt-1">
-            <Avatar
-              initials={currentMember.initials}
-              color={currentMember.avatarColor}
-              name={currentMember.fullName}
-              size="xs"
-            />
+            <Avatar initials={currentMember.initials} color={currentMember.avatarColor} name={currentMember.fullName} size="xs" />
             <div className="flex-1 relative">
               <input
                 type="text"
                 value={commentText}
                 onChange={(e) => setCommentText(e.target.value)}
                 maxLength={800}
-                placeholder={replyToId ? 'اكتب رداً على التعليق...' : 'اكتب تعليقاً...'}
-                className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-[#1B2636] border border-[#DCE1E8] dark:border-[#29384D] text-xs focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
+                placeholder={replyToId ? 'اكتب رداً...' : 'اكتب تعليقاً...'}
+                className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-[#1B2636] border border-[#DCE1E8] dark:border-[#29384D] text-xs focus:outline-none focus:border-[#0F5C6E]"
               />
               {replyToId && (
-                <button
-                  type="button"
-                  onClick={() => setReplyToId(null)}
-                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] text-[#6B7A8D] hover:text-[#9B2C2C] cursor-pointer"
-                >
-                  إلغاء الرد
+                <button type="button" onClick={() => setReplyToId(null)} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] text-[#6B7A8D] cursor-pointer">
+                  إلغاء
                 </button>
               )}
             </div>
-            <button
-              type="submit"
-              disabled={!commentText.trim()}
-              aria-label="إرسال التعليق"
-              className="w-9 h-9 rounded-xl bg-[#0F5C6E] dark:bg-[#C8963E] text-white dark:text-[#0D131C] flex items-center justify-center disabled:opacity-40 cursor-pointer shrink-0"
-            >
+            <button type="submit" disabled={!commentText.trim()} aria-label="إرسال التعليق" className="w-9 h-9 rounded-xl bg-[#0F5C6E] dark:bg-[#C8963E] text-white dark:text-[#0D131C] flex items-center justify-center disabled:opacity-40 cursor-pointer shrink-0">
               <Send className="w-3.5 h-3.5 rotate-180" />
             </button>
           </form>

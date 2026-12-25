@@ -31,16 +31,32 @@ service cloud.firestore {
         url.matches('^/src/assets/.*')
       );
     }
+    function memberDoc() {
+      return get(/databases/$(database)/documents/members/$(request.auth.uid)).data;
+    }
+    function memberExists() {
+      return isSignedIn() && exists(/databases/$(database)/documents/members/$(request.auth.uid));
+    }
+    function isMemberApproved() {
+      return memberExists() && (!('status' in memberDoc()) || memberDoc().status == 'approved');
+    }
     function isAdmin() {
       return isSignedIn() && (
         (isVerified() && request.auth.token.email == 'agweily026@gmail.com') ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (isMemberApproved() && (memberDoc().role == 'super_admin' || memberDoc().role == 'admin'))
+      );
+    }
+    function isModeratorOrAdmin() {
+      return isAdmin() || (
+        isMemberApproved() && (
+          memberDoc().role == 'branch_admin' ||
+          memberDoc().role == 'moderator'
+        )
       );
     }
     function isActiveMember() {
-      return isAdmin() || (
-        isSignedIn() && exists(/databases/$(database)/documents/members/$(request.auth.uid))
-      );
+      return isAdmin() || isMemberApproved();
     }
     function isBoundedStringList(data, key, maxItems) {
       return !(key in data) || (
@@ -49,29 +65,35 @@ service cloud.firestore {
         (data[key].size() == 0 || (data[key][0] is string && data[key][0].size() <= 128))
       );
     }
+    function isBoundedMap(data, key, maxKeys) {
+      return !(key in data) || (data[key] is map && data[key].size() <= maxKeys);
+    }
 
-    // Entity validation blueprints
+    // Validation Blueprints
     function isValidMember(data) {
       return data.keys().hasAll(['familyId', 'fullName', 'initials', 'avatarColor', 'generation', 'branch', 'role', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
           'familyId', 'fullName', 'initials', 'avatarColor', 'coverUrl',
           'generation', 'branch', 'relationLabel', 'city', 'bio',
-          'birthday', 'birthYear', 'role', 'isSeeded', 'isOnline',
-          'hasWhatsapp', 'inviteCodeUsed', 'createdAt', 'updatedAt'
+          'birthday', 'birthYear', 'role', 'status', 'customFields',
+          'isSeeded', 'isOnline', 'hasWhatsapp', 'inviteCodeUsed',
+          'createdAt', 'updatedAt'
         ]) &&
         data.familyId == 'gweily' &&
         data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
         data.initials is string && data.initials.size() >= 1 && data.initials.size() <= 6 &&
         data.avatarColor is string && data.avatarColor.size() >= 3 && data.avatarColor.size() <= 30 &&
         (!('coverUrl' in data) || isSafeUrl(data.coverUrl)) &&
-        data.generation is number && data.generation >= 1 && data.generation <= 5 &&
+        data.generation is number && data.generation >= 1 && data.generation <= 10 &&
         data.branch is string && data.branch.size() <= 80 &&
         isOptString(data, 'relationLabel', 80) &&
         isOptString(data, 'city', 80) &&
         isOptString(data, 'bio', 500) &&
         (!('birthday' in data) || data.birthday == '' || (data.birthday is string && data.birthday.matches('^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'))) &&
-        isOptNumber(data, 'birthYear', 1880, 2030) &&
-        (data.role == 'admin' || data.role == 'member') &&
+        isOptNumber(data, 'birthYear', 1850, 2035) &&
+        (data.role in ['super_admin', 'branch_admin', 'moderator', 'admin', 'member']) &&
+        (!('status' in data) || (data.status in ['approved', 'pending', 'suspended'])) &&
+        isBoundedMap(data, 'customFields', 25) &&
         isOptBool(data, 'isSeeded') &&
         isOptBool(data, 'isOnline') &&
         isOptBool(data, 'hasWhatsapp') &&
@@ -89,6 +111,47 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidAppConfig(data) {
+      return data.keys().hasAll([
+          'familyId', 'familyTitle', 'branches', 'generationLabels',
+          'activeReactions', 'reactionLabels', 'features', 'announcement',
+          'navItems', 'storageLimitMb', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'familyId', 'familyTitle', 'branches', 'generationLabels',
+          'activeReactions', 'reactionLabels', 'features', 'announcement',
+          'navItems', 'storageLimitMb', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.familyId == 'gweily' &&
+        data.familyTitle is string && data.familyTitle.size() >= 1 && data.familyTitle.size() <= 60 &&
+        data.branches is list && data.branches.size() >= 1 && data.branches.size() <= 30 &&
+        data.generationLabels is list && data.generationLabels.size() >= 1 && data.generationLabels.size() <= 10 &&
+        data.activeReactions is list && data.activeReactions.size() >= 1 && data.activeReactions.size() <= 10 &&
+        data.reactionLabels is map && data.reactionLabels.size() <= 12 &&
+        data.features is map && data.features.size() <= 15 &&
+        data.announcement is map && data.announcement.size() <= 5 &&
+        data.navItems is list && data.navItems.size() >= 1 && data.navItems.size() <= 12 &&
+        data.storageLimitMb is number && data.storageLimitMb >= 50 && data.storageLimitMb <= 50000 &&
+        isOptString(data, 'updatedBy', 128) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFieldDefinition(data) {
+      return data.keys().hasAll(['familyId', 'key', 'label', 'fieldType', 'visible', 'required', 'order', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['familyId', 'key', 'label', 'fieldType', 'options', 'visible', 'required', 'order', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.familyId == 'gweily' &&
+        data.key is string && data.key.size() >= 1 && data.key.size() <= 60 && data.key.matches('^[a-zA-Z0-9_]+$') &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 100 &&
+        (data.fieldType in ['text', 'textarea', 'date', 'select', 'number']) &&
+        isBoundedStringList(data, 'options', 20) &&
+        data.visible is bool &&
+        data.required is bool &&
+        data.order is number && data.order >= 0 && data.order <= 200 &&
+        data.createdBy is string && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidJoinRequest(data) {
       return data.keys().hasAll(['familyId', 'requesterId', 'fullName', 'relationToFamily', 'email', 'status', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['familyId', 'requesterId', 'fullName', 'relationToFamily', 'email', 'note', 'status', 'createdAt', 'updatedAt']) &&
@@ -98,19 +161,21 @@ service cloud.firestore {
         data.relationToFamily is string && data.relationToFamily.size() >= 2 && data.relationToFamily.size() <= 120 &&
         data.email is string && data.email.size() <= 160 &&
         isOptString(data, 'note', 400) &&
-        (data.status == 'pending' || data.status == 'approved' || data.status == 'rejected') &&
+        (data.status in ['pending', 'approved', 'rejected']) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
     function isValidInviteCode(data) {
       return data.keys().hasAll(['familyId', 'code', 'createdBy', 'maxUses', 'usesCount', 'active', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['familyId', 'code', 'label', 'createdBy', 'maxUses', 'usesCount', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['familyId', 'code', 'label', 'branch', 'expiresAt', 'createdBy', 'maxUses', 'usesCount', 'active', 'createdAt', 'updatedAt']) &&
         data.familyId == 'gweily' &&
         data.code is string && data.code.size() >= 4 && data.code.size() <= 40 && data.code.matches('^[A-Z0-9\\-_]+$') &&
         isOptString(data, 'label', 100) &&
+        isOptString(data, 'branch', 80) &&
+        isOptString(data, 'expiresAt', 20) &&
         data.createdBy is string && data.createdBy.size() <= 128 &&
-        data.maxUses is number && data.maxUses >= 1 && data.maxUses <= 200 &&
+        data.maxUses is number && data.maxUses >= 1 && data.maxUses <= 500 &&
         data.usesCount is number && data.usesCount >= 0 && data.usesCount <= data.maxUses &&
         data.active is bool &&
         data.createdAt is timestamp &&
@@ -122,6 +187,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'familyId', 'authorId', 'authorName', 'authorInitials', 'authorColor',
           'content', 'imageUrl', 'feeling', 'taggedMemberNames',
+          'pinned', 'hidden', 'reportedCount',
           'commentCount', 'reactionCount', 'sharedFromAuthor', 'sharedFromContent',
           'createdAt', 'updatedAt'
         ]) &&
@@ -134,6 +200,9 @@ service cloud.firestore {
         (!('imageUrl' in data) || isSafeUrl(data.imageUrl)) &&
         isOptString(data, 'feeling', 80) &&
         isBoundedStringList(data, 'taggedMemberNames', 10) &&
+        isOptBool(data, 'pinned') &&
+        isOptBool(data, 'hidden') &&
+        isOptNumber(data, 'reportedCount', 0, 10000) &&
         data.commentCount is number && data.commentCount >= 0 && data.commentCount <= 100000 &&
         data.reactionCount is number && data.reactionCount >= 0 && data.reactionCount <= 100000 &&
         isOptString(data, 'sharedFromAuthor', 100) &&
@@ -144,7 +213,7 @@ service cloud.firestore {
 
     function isValidComment(data) {
       return data.keys().hasAll(['postId', 'authorId', 'authorName', 'authorInitials', 'authorColor', 'content', 'createdAt']) &&
-        data.keys().hasOnly(['postId', 'authorId', 'authorName', 'authorInitials', 'authorColor', 'parentCommentId', 'content', 'createdAt']) &&
+        data.keys().hasOnly(['postId', 'authorId', 'authorName', 'authorInitials', 'authorColor', 'parentCommentId', 'content', 'hidden', 'createdAt']) &&
         data.postId is string && data.postId.size() <= 128 &&
         data.authorId is string && data.authorId.size() <= 128 &&
         data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
@@ -152,6 +221,7 @@ service cloud.firestore {
         data.authorColor is string && data.authorColor.size() <= 30 &&
         isOptString(data, 'parentCommentId', 128) &&
         data.content is string && data.content.size() >= 1 && data.content.size() <= 800 &&
+        isOptBool(data, 'hidden') &&
         data.createdAt is timestamp;
     }
 
@@ -160,7 +230,7 @@ service cloud.firestore {
         data.keys().hasOnly(['postId', 'userId', 'type', 'updatedAt']) &&
         data.postId is string && data.postId.size() <= 128 &&
         data.userId is string && data.userId.size() <= 128 &&
-        (data.type == 'like' || data.type == 'love' || data.type == 'haha' || data.type == 'support' || data.type == 'congrats') &&
+        (data.type in ['like', 'love', 'haha', 'support', 'congrats']) &&
         data.updatedAt is timestamp;
     }
 
@@ -196,7 +266,7 @@ service cloud.firestore {
         data.familyId == 'gweily' &&
         data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
         isOptString(data, 'description', 600) &&
-        (data.eventType == 'wedding' || data.eventType == 'birthday' || data.eventType == 'reunion' || data.eventType == 'gathering') &&
+        (data.eventType in ['wedding', 'birthday', 'reunion', 'gathering']) &&
         data.eventDate is string && data.eventDate.size() <= 40 &&
         isOptString(data, 'eventTime', 40) &&
         data.location is string && data.location.size() <= 160 &&
@@ -215,7 +285,7 @@ service cloud.firestore {
         data.eventId is string && data.eventId.size() <= 128 &&
         data.userId is string && data.userId.size() <= 128 &&
         data.userName is string && data.userName.size() <= 100 &&
-        (data.status == 'going' || data.status == 'maybe' || data.status == 'not_going') &&
+        (data.status in ['going', 'maybe', 'not_going']) &&
         data.updatedAt is timestamp;
     }
 
@@ -225,7 +295,7 @@ service cloud.firestore {
         data.familyId == 'gweily' &&
         data.fromMemberId is string && data.fromMemberId.size() <= 128 &&
         data.toMemberId is string && data.toMemberId.size() <= 128 &&
-        (data.type == 'parent' || data.type == 'spouse') &&
+        (data.type in ['parent', 'spouse']) &&
         data.createdBy is string && data.createdBy.size() <= 128 &&
         data.createdAt is timestamp;
     }
@@ -234,7 +304,7 @@ service cloud.firestore {
       return data.keys().hasAll(['familyId', 'type', 'title', 'updatedAt']) &&
         data.keys().hasOnly(['familyId', 'type', 'title', 'participantIds', 'lastMessageText', 'lastSenderName', 'updatedAt']) &&
         data.familyId == 'gweily' &&
-        (data.type == 'group' || data.type == 'direct') &&
+        (data.type in ['group', 'direct']) &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
         isBoundedStringList(data, 'participantIds', 10) &&
         isOptString(data, 'lastMessageText', 240) &&
@@ -261,12 +331,82 @@ service cloud.firestore {
         data.recipientId is string && data.recipientId.size() <= 128 &&
         data.actorId is string && data.actorId.size() <= 128 &&
         data.actorName is string && data.actorName.size() <= 100 &&
-        (data.type == 'reaction' || data.type == 'comment' || data.type == 'tag' || data.type == 'event' || data.type == 'join_request' || data.type == 'message') &&
+        (data.type in ['reaction', 'comment', 'tag', 'event', 'join_request', 'message']) &&
         data.title is string && data.title.size() <= 140 &&
         isOptString(data, 'body', 300) &&
-        (data.targetPage == 'feed' || data.targetPage == 'tree' || data.targetPage == 'albums' || data.targetPage == 'events' || data.targetPage == 'messages' || data.targetPage == 'admin') &&
+        (data.targetPage in ['feed', 'tree', 'albums', 'events', 'messages', 'modules', 'admin']) &&
         data.read is bool &&
         data.createdAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll(['familyId', 'targetType', 'targetId', 'postId', 'targetExcerpt', 'reason', 'reporterId', 'reporterName', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['familyId', 'targetType', 'targetId', 'postId', 'targetExcerpt', 'reason', 'reporterId', 'reporterName', 'status', 'createdAt', 'updatedAt']) &&
+        data.familyId == 'gweily' &&
+        (data.targetType in ['post', 'comment']) &&
+        data.targetId is string && data.targetId.size() <= 128 &&
+        data.postId is string && data.postId.size() <= 128 &&
+        data.targetExcerpt is string && data.targetExcerpt.size() <= 300 &&
+        data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 200 &&
+        data.reporterId is string && data.reporterId.size() <= 128 &&
+        data.reporterName is string && data.reporterName.size() <= 100 &&
+        (data.status in ['open', 'resolved', 'dismissed']) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['familyId', 'actorId', 'actorName', 'actorRole', 'action', 'targetType', 'targetId', 'createdAt']) &&
+        data.keys().hasOnly(['familyId', 'actorId', 'actorName', 'actorRole', 'action', 'targetType', 'targetId', 'details', 'createdAt']) &&
+        data.familyId == 'gweily' &&
+        data.actorId is string && data.actorId.size() <= 128 &&
+        data.actorName is string && data.actorName.size() <= 100 &&
+        data.actorRole is string && data.actorRole.size() <= 40 &&
+        data.action is string && data.action.size() <= 100 &&
+        data.targetType is string && data.targetType.size() <= 60 &&
+        data.targetId is string && data.targetId.size() <= 128 &&
+        isOptString(data, 'details', 400) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCustomModule(data) {
+      return data.keys().hasAll(['familyId', 'title', 'moduleType', 'fields', 'active', 'createdBy', 'createdByName', 'responseCount', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['familyId', 'title', 'description', 'moduleType', 'fields', 'active', 'createdBy', 'createdByName', 'responseCount', 'createdAt', 'updatedAt']) &&
+        data.familyId == 'gweily' &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+        isOptString(data, 'description', 400) &&
+        (data.moduleType in ['poll', 'survey', 'profile_section']) &&
+        data.fields is list && data.fields.size() >= 1 && data.fields.size() <= 20 &&
+        data.active is bool &&
+        data.createdBy is string && data.createdBy.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() <= 100 &&
+        data.responseCount is number && data.responseCount >= 0 && data.responseCount <= 100000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidModuleResponse(data) {
+      return data.keys().hasAll(['moduleId', 'respondentId', 'respondentName', 'answers', 'createdAt']) &&
+        data.keys().hasOnly(['moduleId', 'respondentId', 'respondentName', 'answers', 'createdAt']) &&
+        data.moduleId is string && data.moduleId.size() <= 128 &&
+        data.respondentId is string && data.respondentId.size() <= 128 &&
+        data.respondentName is string && data.respondentName.size() <= 100 &&
+        data.answers is map && data.answers.size() <= 20 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidChangelogEntry(data) {
+      return data.keys().hasAll(['familyId', 'title', 'category', 'status', 'createdBy', 'createdByName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['familyId', 'title', 'category', 'status', 'notes', 'createdBy', 'createdByName', 'createdAt', 'updatedAt']) &&
+        data.familyId == 'gweily' &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        (data.category in ['feature', 'security', 'schema', 'ui']) &&
+        (data.status in ['done', 'planned', 'review']) &&
+        isOptString(data, 'notes', 600) &&
+        data.createdBy is string && data.createdBy.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() <= 100 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
     }
 
     function isValidAdminRecord(data) {
@@ -298,7 +438,27 @@ service cloud.firestore {
       allow create, update: if isValidId(docId) && isAdmin() && isValidAppMeta(incoming()) && incoming().updatedAt == request.time;
     }
 
-    // 3. Family Members directory (non-PII)
+    // 3. Dynamic App Config (readable by approved members, writable by admins only)
+    match /app_config/{docId} {
+      allow get: if isValidId(docId) && isActiveMember();
+      allow create, update: if isValidId(docId) && isAdmin() && isValidAppConfig(incoming()) && incoming().updatedAt == request.time;
+    }
+
+    // 4. Dynamic Field Definitions
+    match /field_definitions/{fieldId} {
+      allow get: if isValidId(fieldId) && isActiveMember();
+      allow list: if isActiveMember() && existing().familyId == 'gweily';
+      allow create: if isValidId(fieldId) && isAdmin() && isValidFieldDefinition(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(fieldId) && isAdmin() && isValidFieldDefinition(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(fieldId) && isAdmin();
+    }
+
+    // 5. Family Members directory (non-PII, with suspension gate)
     match /members/{memberId} {
       allow get: if isValidId(memberId) && (isOwner(memberId) || isActiveMember());
       allow list: if isActiveMember() && existing().familyId == 'gweily';
@@ -308,6 +468,7 @@ service cloud.firestore {
             isVerified() &&
             isOwner(memberId) &&
             incoming().role == 'member' &&
+            (!('status' in incoming()) || incoming().status == 'approved') &&
             ('inviteCodeUsed' in incoming()) &&
             incoming().inviteCodeUsed.size() >= 4 &&
             get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCodeUsed)).data.active == true &&
@@ -321,13 +482,18 @@ service cloud.firestore {
           isAdmin() || (
             isOwner(memberId) &&
             incoming().role == existing().role &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'initials', 'avatarColor', 'coverUrl', 'branch', 'relationLabel', 'city', 'bio', 'birthday', 'birthYear', 'isOnline', 'hasWhatsapp', 'updatedAt'])
+            (!('status' in existing()) || incoming().status == existing().status) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'initials', 'avatarColor', 'coverUrl', 'branch',
+              'relationLabel', 'city', 'bio', 'birthday', 'birthYear',
+              'customFields', 'isOnline', 'hasWhatsapp', 'updatedAt'
+            ])
           )
         );
       allow delete: if isValidId(memberId) && isAdmin();
     }
 
-    // 4. Isolated PII (Owner or Admin only)
+    // 6. Isolated PII (Owner or Admin only)
     match /users_private/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow create: if isValidId(userId) && isSignedIn() && isValidUserPrivate(incoming()) &&
@@ -342,16 +508,16 @@ service cloud.firestore {
       allow delete: if isValidId(userId) && isAdmin();
     }
 
-    // 5. Join requests (Closed network)
+    // 7. Join requests
     match /join_requests/{requestId} {
-      allow get: if isValidId(requestId) && isSignedIn() && (isAdmin() || existing().requesterId == request.auth.uid);
-      allow list: if isSignedIn() && (isAdmin() || existing().requesterId == request.auth.uid);
+      allow get: if isValidId(requestId) && isSignedIn() && (isModeratorOrAdmin() || existing().requesterId == request.auth.uid);
+      allow list: if isSignedIn() && (isModeratorOrAdmin() || existing().requesterId == request.auth.uid);
       allow create: if isValidId(requestId) && isVerified() && isValidJoinRequest(incoming()) &&
         incoming().requesterId == request.auth.uid &&
         incoming().status == 'pending' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isValidId(requestId) && isAdmin() && isValidJoinRequest(incoming()) &&
+      allow update: if isValidId(requestId) && isModeratorOrAdmin() && isValidJoinRequest(incoming()) &&
         incoming().requesterId == existing().requesterId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
@@ -359,11 +525,11 @@ service cloud.firestore {
       allow delete: if isValidId(requestId) && (isAdmin() || (isSignedIn() && existing().requesterId == request.auth.uid));
     }
 
-    // 6. Invite codes
+    // 8. Invite codes
     match /invite_codes/{codeId} {
       allow get: if isValidId(codeId) && isSignedIn();
-      allow list: if isAdmin() && existing().familyId == 'gweily';
-      allow create: if isValidId(codeId) && isAdmin() && isValidInviteCode(incoming()) &&
+      allow list: if isModeratorOrAdmin() && existing().familyId == 'gweily';
+      allow create: if isValidId(codeId) && isModeratorOrAdmin() && isValidInviteCode(incoming()) &&
         incoming().createdBy == request.auth.uid &&
         incoming().code == codeId &&
         incoming().createdAt == request.time &&
@@ -373,7 +539,7 @@ service cloud.firestore {
         incoming().code == existing().code &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
-          isAdmin() || (
+          isModeratorOrAdmin() || (
             isVerified() &&
             existing().active == true &&
             existing().usesCount < existing().maxUses &&
@@ -384,7 +550,7 @@ service cloud.firestore {
       allow delete: if isValidId(codeId) && isAdmin();
     }
 
-    // 7. Feed Posts + Comments + Reactions
+    // 9. Feed Posts + Comments + Reactions
     match /posts/{postId} {
       allow get: if isValidId(postId) && isActiveMember();
       allow list: if isActiveMember() && existing().familyId == 'gweily';
@@ -396,16 +562,16 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().familyId == existing().familyId &&
         incoming().updatedAt == request.time && (
-          isAdmin() || (
+          isModeratorOrAdmin() || (
             existing().authorId == request.auth.uid &&
             incoming().authorId == existing().authorId &&
             incoming().diff(existing()).affectedKeys().hasOnly(['content', 'imageUrl', 'feeling', 'taggedMemberNames', 'updatedAt'])
           ) || (
             incoming().authorId == existing().authorId &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['commentCount', 'reactionCount', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['commentCount', 'reactionCount', 'reportedCount', 'updatedAt'])
           )
         );
-      allow delete: if isValidId(postId) && isActiveMember() && (isAdmin() || existing().authorId == request.auth.uid);
+      allow delete: if isValidId(postId) && isActiveMember() && (isModeratorOrAdmin() || existing().authorId == request.auth.uid);
 
       match /comments/{commentId} {
         allow get: if isValidId(postId) && isValidId(commentId) && isActiveMember();
@@ -416,8 +582,11 @@ service cloud.firestore {
           incoming().postId == postId &&
           (isAdmin() || incoming().authorId == request.auth.uid) &&
           incoming().createdAt == request.time;
+        allow update: if isValidId(postId) && isValidId(commentId) && isModeratorOrAdmin() &&
+          isValidComment(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['hidden']);
         allow delete: if isValidId(postId) && isValidId(commentId) && isActiveMember() &&
-          (isAdmin() || existing().authorId == request.auth.uid);
+          (isModeratorOrAdmin() || existing().authorId == request.auth.uid);
       }
 
       match /reactions/{userId} {
@@ -434,7 +603,77 @@ service cloud.firestore {
       }
     }
 
-    // 8. Albums & Photos
+    // 10. Content Moderation Reports
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && isModeratorOrAdmin();
+      allow list: if isModeratorOrAdmin() && existing().familyId == 'gweily';
+      allow create: if isValidId(reportId) && isActiveMember() && isValidReport(incoming()) &&
+        incoming().reporterId == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(reportId) && isModeratorOrAdmin() && isValidReport(incoming()) &&
+        incoming().reporterId == existing().reporterId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(reportId) && isAdmin();
+    }
+
+    // 11. Append-only Audit Logs (Admins & Moderators read/append; NO update/delete ever)
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isModeratorOrAdmin();
+      allow list: if isModeratorOrAdmin() && existing().familyId == 'gweily';
+      allow create: if isValidId(logId) && isModeratorOrAdmin() && isValidAuditLog(incoming()) &&
+        incoming().actorId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 12. Self-Service Custom Modules / Polls / Surveys
+    match /custom_modules/{moduleId} {
+      allow get: if isValidId(moduleId) && isActiveMember();
+      allow list: if isActiveMember() && existing().familyId == 'gweily';
+      allow create: if isValidId(moduleId) && isAdmin() && isValidCustomModule(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(moduleId) && isActiveMember() && isValidCustomModule(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['responseCount', 'updatedAt'])
+        );
+      allow delete: if isValidId(moduleId) && isAdmin();
+
+      match /responses/{responseId} {
+        allow get: if isValidId(moduleId) && isValidId(responseId) && isActiveMember();
+        allow list: if isValidId(moduleId) && isActiveMember();
+        allow create: if isValidId(moduleId) && isValidId(responseId) && isActiveMember() &&
+          exists(/databases/$(database)/documents/custom_modules/$(moduleId)) &&
+          isValidModuleResponse(incoming()) &&
+          incoming().moduleId == moduleId &&
+          incoming().respondentId == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow delete: if isValidId(moduleId) && isValidId(responseId) && (isAdmin() || existing().respondentId == request.auth.uid);
+      }
+    }
+
+    // 13. Feature & Prompt Changelog
+    match /changelog_entries/{entryId} {
+      allow get: if isValidId(entryId) && isModeratorOrAdmin();
+      allow list: if isModeratorOrAdmin() && existing().familyId == 'gweily';
+      allow create: if isValidId(entryId) && isAdmin() && isValidChangelogEntry(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(entryId) && isAdmin() && isValidChangelogEntry(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(entryId) && isAdmin();
+    }
+
+    // 14. Albums & Photos
     match /albums/{albumId} {
       allow get: if isValidId(albumId) && isActiveMember();
       allow list: if isActiveMember() && existing().familyId == 'gweily';
@@ -469,7 +708,7 @@ service cloud.firestore {
       }
     }
 
-    // 9. Family Events & RSVPs
+    // 15. Family Events & RSVPs
     match /events/{eventId} {
       allow get: if isValidId(eventId) && isActiveMember();
       allow list: if isActiveMember() && existing().familyId == 'gweily';
@@ -504,17 +743,19 @@ service cloud.firestore {
       }
     }
 
-    // 10. Family Tree Relationships
+    // 16. Family Tree Relationships
     match /family_relationships/{relId} {
       allow get: if isValidId(relId) && isActiveMember();
       allow list: if isActiveMember() && existing().familyId == 'gweily';
       allow create: if isValidId(relId) && isActiveMember() && isValidRelationship(incoming()) &&
         (isAdmin() || incoming().createdBy == request.auth.uid) &&
         incoming().createdAt == request.time;
-      allow delete: if isValidId(relId) && isAdmin();
+      allow update: if isValidId(relId) && isAdmin() && isValidRelationship(incoming()) &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(relId) && isModeratorOrAdmin();
     }
 
-    // 11. Messaging Threads & Messages
+    // 17. Messaging Threads & Messages
     match /chat_threads/{threadId} {
       allow get: if isValidId(threadId) && isActiveMember() && (
         isAdmin() ||
@@ -568,7 +809,7 @@ service cloud.firestore {
       }
     }
 
-    // 12. User-scoped notifications
+    // 18. Notifications
     match /notifications/{notificationId} {
       allow get: if isValidId(notificationId) && isActiveMember() && (isAdmin() || existing().recipientId == request.auth.uid);
       allow list: if isActiveMember() && existing().recipientId == request.auth.uid;

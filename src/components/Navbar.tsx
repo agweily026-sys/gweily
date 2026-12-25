@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   CalendarDays,
+  ClipboardList,
   GitFork,
   Home,
   Images,
@@ -13,13 +14,20 @@ import {
   Sun,
   User as UserIcon,
 } from 'lucide-react';
-import type { AppNotification, Member, NavPage } from '../types/gweily';
+import type {
+  AppConfig,
+  AppNotification,
+  Member,
+  NavPage,
+} from '../types/gweily';
+import { ROLE_LABELS } from '../types/gweily';
 import { formatRelativeArabic } from '../lib/firebase';
 import { Avatar } from './Avatar';
 
 interface NavbarProps {
   currentMember: Member;
-  isAdmin: boolean;
+  canAccessAdmin: boolean;
+  appConfig: AppConfig;
   activePage: NavPage;
   onNavigate: (page: NavPage) => void;
   searchQuery: string;
@@ -32,9 +40,19 @@ interface NavbarProps {
   onOpenMyProfile: () => void;
 }
 
+const NAV_ICONS: Record<string, typeof Home> = {
+  feed: Home,
+  tree: GitFork,
+  albums: Images,
+  events: CalendarDays,
+  messages: MessageCircle,
+  modules: ClipboardList,
+};
+
 export function Navbar({
   currentMember,
-  isAdmin,
+  canAccessAdmin,
+  appConfig,
   activePage,
   onNavigate,
   searchQuery,
@@ -66,27 +84,29 @@ export function Navbar({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
-  const navItems: { id: NavPage; label: string; icon: typeof Home }[] = [
-    { id: 'feed', label: 'الرئيسية', icon: Home },
-    { id: 'tree', label: 'الشجرة', icon: GitFork },
-    { id: 'albums', label: 'الألبومات', icon: Images },
-    { id: 'events', label: 'المناسبات', icon: CalendarDays },
-    { id: 'messages', label: 'الرسائل', icon: MessageCircle },
-  ];
+  const navItems = appConfig.navItems.filter((item) => {
+    if (!item.visible) return false;
+    if (item.id === 'tree' && !appConfig.features.tree) return false;
+    if (item.id === 'albums' && !appConfig.features.albums) return false;
+    if (item.id === 'events' && !appConfig.features.events) return false;
+    if (item.id === 'messages' && !appConfig.features.chat) return false;
+    if (item.id === 'modules' && !appConfig.features.modules) return false;
+    return true;
+  });
 
   return (
     <header className="sticky top-0 z-40 w-full bg-white/95 dark:bg-[#151E2B]/95 backdrop-blur border-b border-[#E4E7EC] dark:border-[#243245]">
       <div className="max-w-[1440px] mx-auto px-4 md:px-6 h-16 flex items-center justify-between gap-4">
         {/* Zone 1: Brand + Search */}
-        <div className="flex items-center gap-4 min-w-0 shrink-0 lg:w-[300px]">
+        <div className="flex items-center gap-4 min-w-0 shrink-0 lg:w-[290px]">
           <button
             type="button"
             onClick={() => onNavigate('feed')}
             className="text-2xl font-bold tracking-tight text-[#1B2D45] dark:text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
-            جويلي
+            {appConfig.familyTitle || 'جويلي'}
           </button>
-          <div className="relative hidden sm:block flex-1 max-w-[210px]">
+          <div className="relative hidden sm:block flex-1 max-w-[200px]">
             <Search className="w-4 h-4 text-[#738091] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
@@ -104,20 +124,20 @@ export function Navbar({
           </div>
         </div>
 
-        {/* Zone 2: Desktop primary nav tabs */}
+        {/* Zone 2: Dynamic desktop nav tabs */}
         <nav
           aria-label="التنقل الرئيسي"
-          className="hidden md:flex items-center justify-center gap-1 lg:gap-2 flex-1"
+          className="hidden md:flex items-center justify-center gap-1 flex-1"
         >
           {navItems.map((item) => {
-            const Icon = item.icon;
+            const Icon = NAV_ICONS[item.id] || Home;
             const active = activePage === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => onNavigate(item.id)}
-                className={`relative px-3.5 py-2 rounded-xl flex items-center gap-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                className={`px-3 py-2 rounded-xl flex items-center gap-1.5 text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   active
                     ? 'text-[#0F5C6E] dark:text-[#DEB05B] bg-[#0F5C6E]/8 dark:bg-[#DEB05B]/12'
                     : 'text-[#4F5D6E] dark:text-[#A3B1C6] hover:bg-[#F2F4F7] dark:hover:bg-[#1E2A3A]'
@@ -128,11 +148,11 @@ export function Navbar({
               </button>
             );
           })}
-          {isAdmin && (
+          {canAccessAdmin && (
             <button
               type="button"
               onClick={() => onNavigate('admin')}
-              className={`px-3.5 py-2 rounded-xl flex items-center gap-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              className={`px-3 py-2 rounded-xl flex items-center gap-1.5 text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 activePage === 'admin'
                   ? 'text-[#0F5C6E] dark:text-[#DEB05B] bg-[#0F5C6E]/8 dark:bg-[#DEB05B]/12'
                   : 'text-[#4F5D6E] dark:text-[#A3B1C6] hover:bg-[#F2F4F7] dark:hover:bg-[#1E2A3A]'
@@ -246,13 +266,13 @@ export function Navbar({
               />
             </button>
             {menuOpen && (
-              <div className="absolute left-0 mt-2 w-56 bg-white dark:bg-[#151E2B] border border-[#E4E7EC] dark:border-[#243245] rounded-2xl shadow-xl py-2 z-50">
+              <div className="absolute left-0 mt-2 w-60 bg-white dark:bg-[#151E2B] border border-[#E4E7EC] dark:border-[#243245] rounded-2xl shadow-xl py-2 z-50">
                 <div className="px-4 py-2 border-b border-[#E4E7EC] dark:border-[#243245] mb-1">
                   <p className="text-sm font-bold text-[#1B2D45] dark:text-white truncate">
                     {currentMember.fullName}
                   </p>
                   <p className="text-xs text-[#5A6778] dark:text-[#9AA8BC]">
-                    {isAdmin ? 'كبير العيلة · مدير' : 'فرد من العيلة'}
+                    {ROLE_LABELS[currentMember.role] || 'فرد من العيلة'}
                   </p>
                 </div>
                 <button
@@ -266,7 +286,7 @@ export function Navbar({
                   <UserIcon className="w-4 h-4" />
                   <span>صفحتي الشخصية</span>
                 </button>
-                {isAdmin && (
+                {canAccessAdmin && (
                   <button
                     type="button"
                     onClick={() => {
@@ -276,7 +296,7 @@ export function Navbar({
                     className="w-full px-4 py-2.5 text-right text-sm text-[#2C3A4B] dark:text-[#E2E8F0] hover:bg-[#F2F4F7] dark:hover:bg-[#1E2A3A] flex items-center gap-2.5 cursor-pointer"
                   >
                     <ShieldCheck className="w-4 h-4" />
-                    <span>لوحة التحكم</span>
+                    <span>مركز التحكم والإدارة</span>
                   </button>
                 )}
                 <button
@@ -299,10 +319,10 @@ export function Navbar({
       {/* Compact mobile navigation row */}
       <nav
         aria-label="تنقل الجوال"
-        className="flex md:hidden items-center justify-around border-t border-[#E4E7EC] dark:border-[#243245] px-2 py-1"
+        className="flex md:hidden items-center justify-around border-t border-[#E4E7EC] dark:border-[#243245] px-2 py-1 overflow-x-auto"
       >
         {navItems.map((item) => {
-          const Icon = item.icon;
+          const Icon = NAV_ICONS[item.id] || Home;
           const active = activePage === item.id;
           return (
             <button
@@ -310,23 +330,23 @@ export function Navbar({
               type="button"
               onClick={() => onNavigate(item.id)}
               aria-label={item.label}
-              className={`min-h-[40px] flex-1 flex flex-col items-center justify-center rounded-lg text-[10px] font-medium gap-0.5 cursor-pointer ${
+              className={`min-h-[40px] flex-1 min-w-[54px] flex flex-col items-center justify-center rounded-lg text-[10px] font-medium gap-0.5 cursor-pointer ${
                 active
                   ? 'text-[#0F5C6E] dark:text-[#DEB05B]'
                   : 'text-[#5A6778] dark:text-[#9AA8BC]'
               }`}
             >
               <Icon className="w-4 h-4" />
-              <span>{item.label}</span>
+              <span className="truncate max-w-[58px]">{item.label}</span>
             </button>
           );
         })}
-        {isAdmin && (
+        {canAccessAdmin && (
           <button
             type="button"
             onClick={() => onNavigate('admin')}
             aria-label="الإدارة"
-            className={`min-h-[40px] flex-1 flex flex-col items-center justify-center rounded-lg text-[10px] font-medium gap-0.5 cursor-pointer ${
+            className={`min-h-[40px] flex-1 min-w-[54px] flex flex-col items-center justify-center rounded-lg text-[10px] font-medium gap-0.5 cursor-pointer ${
               activePage === 'admin'
                 ? 'text-[#0F5C6E] dark:text-[#DEB05B]'
                 : 'text-[#5A6778] dark:text-[#9AA8BC]'

@@ -28,15 +28,20 @@ import {
   testConnection,
 } from './lib/firebase';
 import { seedGweilyFamilyIfNeeded } from './lib/seedData';
-import type {
-  Album,
-  AppNotification,
-  FamilyEvent,
-  FamilyRelationship,
-  JoinRequest,
-  Member,
-  NavPage,
-  Post,
+import {
+  DEFAULT_APP_CONFIG,
+  isAdminOrModeratorRole,
+  isSuperAdminRole,
+  type Album,
+  type AppConfig,
+  type AppNotification,
+  type FamilyEvent,
+  type FamilyRelationship,
+  type FieldDefinition,
+  type JoinRequest,
+  type Member,
+  type NavPage,
+  type Post,
 } from './types/gweily';
 import { AdminPage } from './components/AdminPage';
 import { AlbumsPage } from './components/AlbumsPage';
@@ -46,9 +51,11 @@ import { EventsPage } from './components/EventsPage';
 import { FamilyTreePage } from './components/FamilyTreePage';
 import { HomeFeed } from './components/HomeFeed';
 import { MessagesPage } from './components/MessagesPage';
+import { ModulesPage } from './components/ModulesPage';
 import { Navbar } from './components/Navbar';
 import { ProfilePage } from './components/ProfilePage';
 import { LeftSidebar, RightSidebar } from './components/Sidebars';
+import { Megaphone, ShieldOff } from 'lucide-react';
 
 function GweilyApp() {
   const [isDark, setIsDark] = useState<boolean>(() => {
@@ -73,6 +80,8 @@ function GweilyApp() {
   const [searchQuery, setSearchQuery] = useState('');
   const [toast, setToast] = useState<string>('');
 
+  const [appConfig, setAppConfig] = useState<AppConfig>(DEFAULT_APP_CONFIG);
+  const [fieldDefinitions, setFieldDefinitions] = useState<FieldDefinition[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
   const [postLimit, setPostLimit] = useState(12);
@@ -188,10 +197,73 @@ function GweilyApp() {
     );
   }, []);
 
+  const loadAppConfig = useCallback(async () => {
+    try {
+      const snap = await getDoc(doc(db, 'app_config', 'main'));
+      if (snap.exists()) {
+        const data = snap.data() as Partial<AppConfig>;
+        setAppConfig({
+          ...DEFAULT_APP_CONFIG,
+          ...data,
+          id: snap.id,
+          features: { ...DEFAULT_APP_CONFIG.features, ...(data.features || {}) },
+          announcement: {
+            ...DEFAULT_APP_CONFIG.announcement,
+            ...(data.announcement || {}),
+          },
+          reactionLabels: {
+            ...DEFAULT_APP_CONFIG.reactionLabels,
+            ...(data.reactionLabels || {}),
+          },
+          activeReactions:
+            Array.isArray(data.activeReactions) && data.activeReactions.length > 0
+              ? data.activeReactions
+              : DEFAULT_APP_CONFIG.activeReactions,
+          branches:
+            Array.isArray(data.branches) && data.branches.length > 0
+              ? data.branches
+              : DEFAULT_APP_CONFIG.branches,
+          generationLabels:
+            Array.isArray(data.generationLabels) && data.generationLabels.length > 0
+              ? data.generationLabels
+              : DEFAULT_APP_CONFIG.generationLabels,
+          navItems:
+            Array.isArray(data.navItems) && data.navItems.length > 0
+              ? data.navItems
+              : DEFAULT_APP_CONFIG.navItems,
+        });
+      } else {
+        setAppConfig(DEFAULT_APP_CONFIG);
+      }
+    } catch {
+      setAppConfig(DEFAULT_APP_CONFIG);
+    }
+  }, []);
+
+  const loadFieldDefinitions = useCallback(async () => {
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'field_definitions'), where('familyId', '==', FAMILY_ID), limit(50))
+      );
+      setFieldDefinitions(
+        snap.docs
+          .map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<FieldDefinition, 'id'>),
+          }))
+          .sort((a, b) => a.order - b.order)
+      );
+    } catch {
+      setFieldDefinitions([]);
+    }
+  }, []);
+
   const refreshAllData = useCallback(
     async (uid?: string) => {
       const targetUid = uid || firebaseUser?.uid;
       await Promise.all([
+        loadAppConfig(),
+        loadFieldDefinitions(),
         loadMembers(),
         loadPosts(postLimit),
         loadAlbums(),
@@ -203,7 +275,9 @@ function GweilyApp() {
     [
       firebaseUser?.uid,
       loadAlbums,
+      loadAppConfig,
       loadEvents,
+      loadFieldDefinitions,
       loadMembers,
       loadNotifications,
       loadPosts,
@@ -246,7 +320,8 @@ function GweilyApp() {
             bio: 'مدير شبكة عائلة جويلي الخاصة والمسؤول عن إدارة الأعضاء والمناسبات.',
             birthday: '06-15',
             birthYear: 1985,
-            role: 'admin',
+            role: 'super_admin',
+            status: 'approved',
             isSeeded: false,
             isOnline: true,
             hasWhatsapp: true,
@@ -259,6 +334,11 @@ function GweilyApp() {
             phone: '',
             updatedAt: serverTimestamp(),
           });
+          await setDoc(doc(db, 'app_config', 'main'), {
+            ...DEFAULT_APP_CONFIG,
+            updatedBy: user.uid,
+            updatedAt: serverTimestamp(),
+          }, { merge: true });
           await seedGweilyFamilyIfNeeded(user.uid, displayName);
           memberSnap = await getDoc(memberRef);
         }
@@ -392,8 +472,60 @@ function GweilyApp() {
     );
   }
 
+  const userIsSuperAdmin = isAdmin || isSuperAdminRole(currentMember.role);
+  const userCanAccessAdmin =
+    userIsSuperAdmin || isAdminOrModeratorRole(currentMember.role);
+
+  if (currentMember.status === 'suspended' && !userIsSuperAdmin) {
+    return (
+      <div
+        dir="rtl"
+        className="min-h-screen flex items-center justify-center bg-[#F4F5F7] dark:bg-[#0D131C] p-4"
+      >
+        <div className="w-full max-w-md bg-white dark:bg-[#151E2B] border border-[#E4E7EC] dark:border-[#243245] rounded-2xl p-8 text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-[#FDF2F2] dark:bg-[#2F1A1E] flex items-center justify-center mx-auto">
+            <ShieldOff className="w-6 h-6 text-[#9B2C2C] dark:text-[#F4A1AA]" />
+          </div>
+          <h1 className="text-lg font-bold text-[#1B2D45] dark:text-white">
+            تم إيقاف هذا الحساب مؤقتاً
+          </h1>
+          <p className="text-xs leading-relaxed text-[#5A6778] dark:text-[#9AA8BC]">
+            حسابك في شبكة عائلة {appConfig.familyTitle} معلق حالياً بقرار من إدارة العيلة.
+            يرجى التواصل مع كبير العيلة لإعادة التفعيل.
+          </p>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="px-5 py-2.5 rounded-xl bg-[#1B2D45] dark:bg-[#C8963E] text-white dark:text-[#0D131C] text-xs font-semibold cursor-pointer"
+          >
+            تسجيل الخروج
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const profileMember =
     members.find((m) => m.id === profileMemberId) || currentMember;
+
+  const isFeatureEnabled = (page: NavPage): boolean => {
+    if (page === 'tree') return appConfig.features.tree;
+    if (page === 'albums') return appConfig.features.albums;
+    if (page === 'events') return appConfig.features.events;
+    if (page === 'messages') return appConfig.features.chat;
+    if (page === 'modules') return appConfig.features.modules;
+    if (page === 'admin') return userCanAccessAdmin;
+    return true;
+  };
+
+  const effectivePage: NavPage = isFeatureEnabled(activePage) ? activePage : 'feed';
+
+  const bannerStyles =
+    appConfig.announcement.tone === 'success'
+      ? 'bg-[#EDF7F3] dark:bg-[#142921] text-[#1E634B] dark:text-[#86DAB8] border-[#CFE8DD] dark:border-[#214538]'
+      : appConfig.announcement.tone === 'info'
+        ? 'bg-[#EEF5F8] dark:bg-[#132430] text-[#0F5C6E] dark:text-[#7DCBD9] border-[#CFE0E8] dark:border-[#213B4D]'
+        : 'bg-[#FBF6EB] dark:bg-[#292112] text-[#7D5817] dark:text-[#F0CB7D] border-[#EFE0BC] dark:border-[#4A3B1D]';
 
   return (
     <div
@@ -402,8 +534,9 @@ function GweilyApp() {
     >
       <Navbar
         currentMember={currentMember}
-        isAdmin={isAdmin}
-        activePage={activePage}
+        canAccessAdmin={userCanAccessAdmin}
+        appConfig={appConfig}
+        activePage={effectivePage}
         onNavigate={(page) => {
           setActivePage(page);
           window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -418,22 +551,33 @@ function GweilyApp() {
         onOpenMyProfile={() => handleOpenProfile(currentMember.id)}
       />
 
+      {appConfig.announcement.enabled && appConfig.announcement.text.trim() && (
+        <div className={`border-b ${bannerStyles}`}>
+          <div className="max-w-[1440px] mx-auto px-4 md:px-6 py-2.5 flex items-center justify-center gap-2 text-xs md:text-sm font-medium text-center">
+            <Megaphone className="w-4 h-4 shrink-0" />
+            <span>{appConfig.announcement.text}</span>
+          </div>
+        </div>
+      )}
+
       {/* 3-Column RTL Desktop Shell */}
       <main className="max-w-[1440px] mx-auto px-4 md:px-6 py-6 grid grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)] xl:grid-cols-[256px_minmax(0,1fr)_280px] gap-6 items-start">
         <RightSidebar
           currentMember={currentMember}
-          isAdmin={isAdmin}
-          activePage={activePage}
+          canAccessAdmin={userCanAccessAdmin}
+          appConfig={appConfig}
+          activePage={effectivePage}
           onNavigate={setActivePage}
           onOpenProfile={handleOpenProfile}
-          memberCount={members.length}
+          memberCount={members.filter((m) => m.status !== 'suspended').length}
         />
 
         <div className="min-w-0 w-full">
-          {activePage === 'feed' && (
+          {effectivePage === 'feed' && (
             <HomeFeed
               currentMember={currentMember}
-              isAdmin={isAdmin}
+              isModeratorOrAdmin={userCanAccessAdmin}
+              appConfig={appConfig}
               members={members}
               posts={posts}
               searchQuery={searchQuery}
@@ -446,7 +590,7 @@ function GweilyApp() {
             />
           )}
 
-          {activePage === 'tree' && (
+          {effectivePage === 'tree' && appConfig.features.tree && (
             <FamilyTreePage
               members={members}
               relationships={relationships}
@@ -457,7 +601,7 @@ function GweilyApp() {
             />
           )}
 
-          {activePage === 'albums' && (
+          {effectivePage === 'albums' && appConfig.features.albums && (
             <AlbumsPage
               albums={albums}
               currentMember={currentMember}
@@ -466,17 +610,17 @@ function GweilyApp() {
             />
           )}
 
-          {activePage === 'events' && (
+          {effectivePage === 'events' && appConfig.features.events && (
             <EventsPage
               events={events}
               currentMember={currentMember}
-              isAdmin={isAdmin}
+              isAdmin={userCanAccessAdmin}
               onRefreshEvents={loadEvents}
               onNotify={showToast}
             />
           )}
 
-          {activePage === 'messages' && (
+          {effectivePage === 'messages' && appConfig.features.chat && (
             <MessagesPage
               currentMember={currentMember}
               members={members}
@@ -485,11 +629,20 @@ function GweilyApp() {
             />
           )}
 
-          {activePage === 'profile' && (
+          {effectivePage === 'modules' && appConfig.features.modules && (
+            <ModulesPage
+              currentMember={currentMember}
+              onNotify={showToast}
+            />
+          )}
+
+          {effectivePage === 'profile' && (
             <ProfilePage
               member={profileMember}
               currentMember={currentMember}
-              isAdmin={isAdmin}
+              isModeratorOrAdmin={userCanAccessAdmin}
+              appConfig={appConfig}
+              fieldDefinitions={fieldDefinitions}
               posts={posts}
               onRefreshFeed={() => loadPosts(postLimit)}
               onRefreshMembers={async () => {
@@ -501,12 +654,19 @@ function GweilyApp() {
             />
           )}
 
-          {activePage === 'admin' && isAdmin && (
+          {effectivePage === 'admin' && userCanAccessAdmin && (
             <AdminPage
               currentMember={currentMember}
+              isSuperAdmin={userIsSuperAdmin}
+              appConfig={appConfig}
+              fieldDefinitions={fieldDefinitions}
               members={members}
               posts={posts}
+              relationships={relationships}
+              events={events}
               onRefreshAll={() => refreshAllData()}
+              onRefreshConfig={loadAppConfig}
+              onRefreshFields={loadFieldDefinitions}
               onNotify={showToast}
             />
           )}
@@ -515,6 +675,7 @@ function GweilyApp() {
         <LeftSidebar
           members={members}
           events={events}
+          showEventsWidget={appConfig.features.events}
           onOpenProfile={handleOpenProfile}
           onNavigateEvents={() => setActivePage('events')}
           onOpenDirectChat={handleStartDirectChat}

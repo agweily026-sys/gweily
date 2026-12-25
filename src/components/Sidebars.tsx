@@ -1,6 +1,7 @@
 import {
   Cake,
   CalendarDays,
+  ClipboardList,
   GitFork,
   Home,
   Images,
@@ -8,37 +9,55 @@ import {
   ShieldCheck,
   Users,
 } from 'lucide-react';
-import type { FamilyEvent, Member, NavPage } from '../types/gweily';
+import {
+  ROLE_LABELS,
+  type AppConfig,
+  type FamilyEvent,
+  type Member,
+  type NavPage,
+} from '../types/gweily';
 import { Avatar } from './Avatar';
 
 interface RightSidebarProps {
   currentMember: Member;
-  isAdmin: boolean;
+  canAccessAdmin: boolean;
+  appConfig: AppConfig;
   activePage: NavPage;
   onNavigate: (page: NavPage) => void;
   onOpenProfile: (memberId: string) => void;
   memberCount: number;
 }
 
+const SIDE_ICONS: Record<string, typeof Home> = {
+  feed: Home,
+  tree: GitFork,
+  albums: Images,
+  events: CalendarDays,
+  messages: MessageCircle,
+  modules: ClipboardList,
+};
+
 export function RightSidebar({
   currentMember,
-  isAdmin,
+  canAccessAdmin,
+  appConfig,
   activePage,
   onNavigate,
   onOpenProfile,
   memberCount,
 }: RightSidebarProps) {
-  const links: { id: NavPage; label: string; icon: typeof Home }[] = [
-    { id: 'feed', label: 'آخر الأخبار', icon: Home },
-    { id: 'tree', label: 'شجرة العيلة', icon: GitFork },
-    { id: 'albums', label: 'ألبومات الذكريات', icon: Images },
-    { id: 'events', label: 'المناسبات والأعياد', icon: CalendarDays },
-    { id: 'messages', label: 'الرسائل العائلية', icon: MessageCircle },
-  ];
+  const links = appConfig.navItems.filter((item) => {
+    if (!item.visible) return false;
+    if (item.id === 'tree' && !appConfig.features.tree) return false;
+    if (item.id === 'albums' && !appConfig.features.albums) return false;
+    if (item.id === 'events' && !appConfig.features.events) return false;
+    if (item.id === 'messages' && !appConfig.features.chat) return false;
+    if (item.id === 'modules' && !appConfig.features.modules) return false;
+    return true;
+  });
 
   return (
     <aside className="hidden lg:flex flex-col gap-5 sticky top-20 self-start">
-      {/* User Summary Card */}
       <button
         type="button"
         onClick={() => onOpenProfile(currentMember.id)}
@@ -61,18 +80,17 @@ export function RightSidebar({
           </div>
         </div>
         <div className="mt-4 pt-3.5 border-t border-[#F0F2F5] dark:border-[#223042] flex items-center justify-between text-xs text-[#5A6778] dark:text-[#9AA8BC]">
-          <span>{currentMember.role === 'admin' || isAdmin ? 'كبير العيلة' : 'عضو معتمد'}</span>
+          <span>{ROLE_LABELS[currentMember.role] || 'عضو معتمد'}</span>
           <span className="tabular-nums">{memberCount} فرداً</span>
         </div>
       </button>
 
-      {/* Quick Navigation */}
       <nav
         aria-label="روابط سريعة"
         className="bg-white dark:bg-[#151E2B] border border-[#E4E7EC] dark:border-[#243245] rounded-2xl p-2.5 flex flex-col gap-1"
       >
         {links.map((item) => {
-          const Icon = item.icon;
+          const Icon = SIDE_ICONS[item.id] || Home;
           const active = activePage === item.id;
           return (
             <button
@@ -90,7 +108,7 @@ export function RightSidebar({
             </button>
           );
         })}
-        {isAdmin && (
+        {canAccessAdmin && (
           <button
             type="button"
             onClick={() => onNavigate('admin')}
@@ -101,7 +119,7 @@ export function RightSidebar({
             }`}
           >
             <ShieldCheck className="w-4 h-4 shrink-0" />
-            <span>لوحة التحكم</span>
+            <span>مركز التحكم والإدارة</span>
           </button>
         )}
       </nav>
@@ -112,6 +130,7 @@ export function RightSidebar({
 interface LeftSidebarProps {
   members: Member[];
   events: FamilyEvent[];
+  showEventsWidget: boolean;
   onOpenProfile: (memberId: string) => void;
   onNavigateEvents: () => void;
   onOpenDirectChat: (member: Member) => void;
@@ -141,13 +160,14 @@ function formatArabicBirthday(mmdd?: string): string {
 export function LeftSidebar({
   members,
   events,
+  showEventsWidget,
   onOpenProfile,
   onNavigateEvents,
   onOpenDirectChat,
   currentMemberId,
 }: LeftSidebarProps) {
   const upcomingBirthdays = members
-    .filter((m) => m.birthday && m.birthday.length === 5)
+    .filter((m) => m.status !== 'suspended' && m.birthday && m.birthday.length === 5)
     .map((m) => ({ member: m, days: getDaysUntilBirthday(m.birthday) }))
     .sort((a, b) => a.days - b.days)
     .slice(0, 3);
@@ -157,12 +177,11 @@ export function LeftSidebar({
     .slice(0, 3);
 
   const onlineMembers = members
-    .filter((m) => m.id !== currentMemberId && m.isOnline)
+    .filter((m) => m.id !== currentMemberId && m.status !== 'suspended' && m.isOnline)
     .slice(0, 6);
 
   return (
     <aside className="hidden xl:flex flex-col gap-5 sticky top-20 self-start">
-      {/* Upcoming Birthdays */}
       <section className="bg-white dark:bg-[#151E2B] border border-[#E4E7EC] dark:border-[#243245] rounded-2xl p-5">
         <div className="flex items-center gap-2 mb-4">
           <Cake className="w-4 h-4 text-[#B38230] dark:text-[#DEB05B]" />
@@ -183,12 +202,7 @@ export function LeftSidebar({
                 onClick={() => onOpenProfile(member.id)}
                 className="w-full flex items-center gap-3 text-right hover:bg-[#F6F8FA] dark:hover:bg-[#1C2736] p-1.5 -mx-1.5 rounded-xl transition-colors cursor-pointer"
               >
-                <Avatar
-                  initials={member.initials}
-                  color={member.avatarColor}
-                  name={member.fullName}
-                  size="sm"
-                />
+                <Avatar initials={member.initials} color={member.avatarColor} name={member.fullName} size="sm" />
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-semibold text-[#1B2D45] dark:text-white truncate">
                     {member.fullName}
@@ -204,49 +218,49 @@ export function LeftSidebar({
         )}
       </section>
 
-      {/* Upcoming Events */}
-      <section className="bg-white dark:bg-[#151E2B] border border-[#E4E7EC] dark:border-[#243245] rounded-2xl p-5">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <CalendarDays className="w-4 h-4 text-[#0F5C6E] dark:text-[#5BC0D1]" />
-            <h3 className="text-sm font-bold text-[#1B2D45] dark:text-white">
-              المناسبات القادمة
-            </h3>
+      {showEventsWidget && (
+        <section className="bg-white dark:bg-[#151E2B] border border-[#E4E7EC] dark:border-[#243245] rounded-2xl p-5">
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-2">
+              <CalendarDays className="w-4 h-4 text-[#0F5C6E] dark:text-[#5BC0D1]" />
+              <h3 className="text-sm font-bold text-[#1B2D45] dark:text-white">
+                المناسبات القادمة
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={onNavigateEvents}
+              className="text-xs font-medium text-[#0F5C6E] dark:text-[#DEB05B] hover:underline cursor-pointer"
+            >
+              الكل
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onNavigateEvents}
-            className="text-xs font-medium text-[#0F5C6E] dark:text-[#DEB05B] hover:underline cursor-pointer"
-          >
-            الكل
-          </button>
-        </div>
-        {upcomingEvents.length === 0 ? (
-          <p className="text-xs text-[#6B7A8D] dark:text-[#9AA8BC]">
-            لا توجد مناسبات مجدولة حالياً.
-          </p>
-        ) : (
-          <div className="divide-y divide-[#F0F2F5] dark:divide-[#223042]">
-            {upcomingEvents.map((ev) => (
-              <button
-                key={ev.id}
-                type="button"
-                onClick={onNavigateEvents}
-                className="w-full py-2.5 first:pt-0 last:pb-0 text-right hover:opacity-80 transition-opacity cursor-pointer"
-              >
-                <p className="text-xs font-semibold text-[#1B2D45] dark:text-white truncate">
-                  {ev.title}
-                </p>
-                <p className="text-[11px] text-[#5A6778] dark:text-[#9AA8BC] mt-0.5 tabular-nums">
-                  {ev.eventDate} · {ev.goingCount} مؤكد الحضور
-                </p>
-              </button>
-            ))}
-          </div>
-        )}
-      </section>
+          {upcomingEvents.length === 0 ? (
+            <p className="text-xs text-[#6B7A8D] dark:text-[#9AA8BC]">
+              لا توجد مناسبات مجدولة حالياً.
+            </p>
+          ) : (
+            <div className="divide-y divide-[#F0F2F5] dark:divide-[#223042]">
+              {upcomingEvents.map((ev) => (
+                <button
+                  key={ev.id}
+                  type="button"
+                  onClick={onNavigateEvents}
+                  className="w-full py-2.5 first:pt-0 last:pb-0 text-right hover:opacity-80 transition-opacity cursor-pointer"
+                >
+                  <p className="text-xs font-semibold text-[#1B2D45] dark:text-white truncate">
+                    {ev.title}
+                  </p>
+                  <p className="text-[11px] text-[#5A6778] dark:text-[#9AA8BC] mt-0.5 tabular-nums">
+                    {ev.eventDate} · {ev.goingCount} مؤكد الحضور
+                  </p>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
-      {/* Active Family Members */}
       <section className="bg-white dark:bg-[#151E2B] border border-[#E4E7EC] dark:border-[#243245] rounded-2xl p-5">
         <div className="flex items-center gap-2 mb-4">
           <Users className="w-4 h-4 text-[#0F5C6E] dark:text-[#5BC0D1]" />
@@ -268,12 +282,7 @@ export function LeftSidebar({
                 className="w-full flex items-center justify-between gap-2 text-right hover:bg-[#F6F8FA] dark:hover:bg-[#1C2736] p-1.5 -mx-1.5 rounded-xl transition-colors cursor-pointer"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Avatar
-                    initials={m.initials}
-                    color={m.avatarColor}
-                    name={m.fullName}
-                    size="xs"
-                  />
+                  <Avatar initials={m.initials} color={m.avatarColor} name={m.fullName} size="xs" />
                   <span className="text-xs font-medium text-[#2C3A4B] dark:text-[#E2E8F0] truncate">
                     {m.fullName}
                   </span>
