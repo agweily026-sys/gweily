@@ -28,7 +28,8 @@ service cloud.firestore {
       return url is string && url.size() <= 500 && (
         url == '' ||
         url.matches('^https://.*') ||
-        url.matches('^/src/assets/.*')
+        url.matches('^/src/assets/.*') ||
+        url.matches('^media://[a-zA-Z0-9_\\-]+$')
       );
     }
     function memberDoc() {
@@ -426,6 +427,18 @@ service cloud.firestore {
         data.seeded is bool &&
         data.seededBy is string && data.seededBy.size() <= 128 &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidMediaItem(data) {
+      return data.keys().hasAll(['familyId', 'ownerId', 'dataUrl', 'mimeType', 'sizeBytes', 'createdAt']) &&
+        data.keys().hasOnly(['familyId', 'ownerId', 'dataUrl', 'mimeType', 'sizeBytes', 'createdAt']) &&
+        data.familyId == 'gweily' &&
+        data.ownerId is string && data.ownerId.size() <= 128 &&
+        data.dataUrl is string && data.dataUrl.size() >= 30 && data.dataUrl.size() <= 800000 &&
+        data.dataUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,.*') &&
+        (data.mimeType in ['image/jpeg', 'image/png', 'image/webp']) &&
+        data.sizeBytes is number && data.sizeBytes > 0 && data.sizeBytes <= 600000 &&
+        data.createdAt is timestamp;
     }
 
     // 1. Admins collection
@@ -857,6 +870,17 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly(['read']);
       allow delete: if isValidId(notificationId) && isActiveMember() && (isAdmin() || existing().recipientId == request.auth.uid);
+    }
+
+    // 19. Compressed Media Assets (immutable, owner/admin delete)
+    match /media/{mediaId} {
+      allow get: if isValidId(mediaId) && isActiveMember();
+      allow list: if isActiveMember() && existing().familyId == 'gweily';
+      allow create: if isValidId(mediaId) && isActiveMember() && isValidMediaItem(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(mediaId) && isActiveMember() && (isAdmin() || existing().ownerId == request.auth.uid);
     }
   }
 }

@@ -167,6 +167,20 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["familyId", "title", "category", "status", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "MediaItem": {
+      "title": "MediaItem",
+      "description": "Compressed image asset stored separately from posts/photos so frequently updated documents remain compact when Firebase Storage is unavailable.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "enum": ["gweily"] },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "dataUrl": { "type": "string", "maxLength": 800000 },
+        "mimeType": { "type": "string", "enum": ["image/jpeg", "image/png", "image/webp"] },
+        "sizeBytes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "ownerId", "dataUrl", "mimeType", "sizeBytes", "createdAt"]
     }
   },
   "firestore": {
@@ -179,6 +193,7 @@
     "/custom_modules/{moduleId}": { "schema": { "$ref": "#/entities/CustomModule" }, "description": "Self-service polls/surveys/sections." },
     "/custom_modules/{moduleId}/responses/{responseId}": { "schema": { "$ref": "#/entities/ModuleResponse" }, "description": "Module responses." },
     "/changelog_entries/{entryId}": { "schema": { "$ref": "#/entities/ChangelogEntry" }, "description": "Admin prompt & feature changelog." },
+    "/media/{mediaId}": { "schema": { "$ref": "#/entities/MediaItem" }, "description": "Compressed image assets for reliable device uploads." },
     "/join_requests/{requestId}": { "schema": "JoinRequest", "description": "Closed network join requests." },
     "/invite_codes/{codeId}": { "schema": "InviteCode", "description": "Invitation codes with optional branch & expiry." },
     "/posts/{postId}": { "schema": "Post", "description": "News feed posts supporting pin/hide/reportCount." },

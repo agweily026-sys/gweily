@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ImageOff } from 'lucide-react';
+import { getCachedMediaUrl, resolveMediaUrl } from '../lib/imageUpload';
 
 interface AvatarProps {
   initials: string;
@@ -49,9 +50,62 @@ export function SafeImage({
   className = '',
   aspectClass = 'aspect-[4/3]',
 }: SafeImageProps) {
+  const isMediaRef = Boolean(src && src.startsWith('media://'));
+  const cached = isMediaRef ? getCachedMediaUrl(src) : null;
+  const [resolvedSrc, setResolvedSrc] = useState<string>(
+    isMediaRef ? cached || '' : src || ''
+  );
+  const [loadingMedia, setLoadingMedia] = useState<boolean>(isMediaRef && !cached);
   const [failed, setFailed] = useState(false);
 
-  if (!src || failed) {
+  useEffect(() => {
+    setFailed(false);
+    if (!src) {
+      setResolvedSrc('');
+      setLoadingMedia(false);
+      return;
+    }
+    if (!src.startsWith('media://')) {
+      setResolvedSrc(src);
+      setLoadingMedia(false);
+      return;
+    }
+    const hit = getCachedMediaUrl(src);
+    if (hit) {
+      setResolvedSrc(hit);
+      setLoadingMedia(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingMedia(true);
+    resolveMediaUrl(src)
+      .then((dataUrl) => {
+        if (!cancelled) {
+          setResolvedSrc(dataUrl);
+          setLoadingMedia(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setFailed(true);
+          setLoadingMedia(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [src]);
+
+  if (loadingMedia) {
+    return (
+      <div
+        className={`${aspectClass} ${className} bg-[#E8EDF2] dark:bg-[#1E2A3A] animate-pulse`}
+        aria-label={alt}
+      />
+    );
+  }
+
+  if (!src || !resolvedSrc || failed) {
     return (
       <div
         className={`${aspectClass} ${className} bg-[#E8EDF2] dark:bg-[#1E2A3A] flex flex-col items-center justify-center gap-2 text-[#5A6778] dark:text-[#9AA8BC]`}
@@ -64,7 +118,7 @@ export function SafeImage({
 
   return (
     <img
-      src={src}
+      src={resolvedSrc}
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}

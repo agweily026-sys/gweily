@@ -48,7 +48,7 @@ export function RightSidebar({
 }: RightSidebarProps) {
   const links = appConfig.navItems.filter((item) => {
     if (!item.visible) return false;
-    if (item.id === 'tree' && !appConfig.features.tree) return false;
+    if (item.id === 'tree') return false;
     if (item.id === 'albums' && !appConfig.features.albums) return false;
     if (item.id === 'events' && !appConfig.features.events) return false;
     if (item.id === 'messages' && !appConfig.features.chat) return false;

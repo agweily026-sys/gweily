@@ -91,6 +91,10 @@ export function sanitizeImageUrl(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
   if (trimmed.startsWith('/src/assets/')) return trimmed;
+  if (trimmed.startsWith('media://')) {
+    const id = trimmed.slice('media://'.length);
+    return isValidFirestoreId(id) ? trimmed : '';
+  }
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === 'https:') return parsed.toString();

@@ -31,7 +31,7 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import { ASSETS, FAMILY_ID, FEELINGS } from '../lib/assets';
+import { FAMILY_ID, FEELINGS } from '../lib/assets';
 import { logAuditAction } from '../lib/audit';
 import {
   db,
@@ -71,15 +71,6 @@ interface HomeFeedProps {
   onNotify: (msg: string) => void;
 }
 
-const PRESET_PHOTOS = [
-  { label: 'لمة الحديقة', url: ASSETS.heroGathering },
-  { label: 'قهوة الصباح', url: ASSETS.coffeeMorning },
-  { label: 'شاطئ الساحل', url: ASSETS.summerBeach },
-  { label: 'ليلة فرح', url: ASSETS.weddingCelebration },
-  { label: 'بلكونة النيل', url: ASSETS.oldCairoNostalgia },
-  { label: 'تراس العيلة', url: ASSETS.coverGarden },
-];
-
 export function HomeFeed({
   currentMember,
   isModeratorOrAdmin,
@@ -97,6 +88,7 @@ export function HomeFeed({
   const [content, setContent] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [uploadNote, setUploadNote] = useState('');
+  const [uploadError, setUploadError] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
   const [showImagePicker, setShowImagePicker] = useState(false);
   const [feeling, setFeeling] = useState('');
@@ -127,14 +119,20 @@ export function HomeFeed({
     if (!file) return;
     setUploadingImage(true);
     setUploadNote('');
+    setUploadError('');
     try {
       const result = await uploadCompressedFamilyImage(file);
       setImageUrl(result.url);
       setUploadNote(
-        `تم ضغط الصورة بنجاح (${formatBytesArabic(result.originalBytes)} ← ${formatBytesArabic(result.compressedBytes)})`
+        `تم رفع الصورة بنجاح (${formatBytesArabic(result.originalBytes)} ← ${formatBytesArabic(result.compressedBytes)})`
       );
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'تعذر رفع الصورة. يمكنك اختيار صورة من المكتبة أو رابط https.');
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'تعذر رفع الصورة من الجهاز. يرجى المحاولة مرة أخرى.';
+      setUploadError(msg);
+      onNotify(msg);
     } finally {
       setUploadingImage(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -206,6 +204,7 @@ export function HomeFeed({
       setContent('');
       setImageUrl('');
       setUploadNote('');
+      setUploadError('');
       setFeeling('');
       setTaggedNames([]);
       setShowImagePicker(false);
@@ -277,6 +276,7 @@ export function HomeFeed({
                     onClick={() => {
                       setImageUrl('');
                       setUploadNote('');
+                      setUploadError('');
                     }}
                     aria-label="حذف الصورة"
                     className="absolute top-2.5 left-2.5 w-8 h-8 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 cursor-pointer"
@@ -290,6 +290,11 @@ export function HomeFeed({
                   {uploadNote}
                 </p>
               )}
+              {uploadError && (
+                <p className="mt-1.5 text-[11px] text-[#9B2C2C] dark:text-[#F4A1AA]">
+                  {uploadError}
+                </p>
+              )}
             </div>
           </div>
 
@@ -299,7 +304,7 @@ export function HomeFeed({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/jpeg,image/png,image/webp"
+                  accept="image/*"
                   onChange={handleFileSelect}
                   className="hidden"
                 />
@@ -310,32 +315,20 @@ export function HomeFeed({
                   className="px-3.5 py-2 rounded-xl bg-[#0F5C6E]/10 dark:bg-[#DEB05B]/15 text-[#0F5C6E] dark:text-[#DEB05B] text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  <span>{uploadingImage ? 'جاري الضغط والرفع...' : 'رفع صورة مضغوطة (JPG/PNG/WebP)'}</span>
+                  <span>{uploadingImage ? 'جاري ضغط ورفع الصورة...' : 'رفع صورة من الجهاز'}</span>
                 </button>
                 <input
                   type="url"
-                  value={imageUrl}
-                  onChange={(e) => setImageUrl(e.target.value)}
+                  value={imageUrl.startsWith('media://') ? '' : imageUrl}
+                  onChange={(e) => {
+                    setUploadNote('');
+                    setUploadError('');
+                    setImageUrl(e.target.value);
+                  }}
                   placeholder="أو رابط صورة آمن (https://...)"
                   dir="ltr"
                   className="flex-1 min-w-[200px] px-3 py-2 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-xs focus:outline-none focus:border-[#0F5C6E]"
                 />
-              </div>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                {PRESET_PHOTOS.map((preset) => (
-                  <button
-                    key={preset.url}
-                    type="button"
-                    onClick={() => setImageUrl(preset.url)}
-                    className={`rounded-lg overflow-hidden border cursor-pointer transition-all ${
-                      imageUrl === preset.url
-                        ? 'border-[#0F5C6E] ring-2 ring-[#0F5C6E]/30'
-                        : 'border-[#E4E7EC] dark:border-[#243245] hover:opacity-85'
-                    }`}
-                  >
-                    <SafeImage src={preset.url} alt={preset.label} className="w-full h-12 object-cover" aspectClass="h-12" />
-                  </button>
-                ))}
               </div>
             </div>
           )}
