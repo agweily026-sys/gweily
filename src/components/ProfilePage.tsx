@@ -360,8 +360,11 @@ export function ProfilePage({
               <Cake className="w-4 h-4 text-[#B38230] dark:text-[#DEB05B]" />
               <span className="text-[#5A6778] dark:text-[#9AA8BC] w-32 shrink-0">تاريخ الميلاد</span>
               <span className="font-medium text-[#1B2D45] dark:text-white tabular-nums">
-                {member.birthday || 'غير محدد'}
-                {member.birthYear ? ` (${member.birthYear})` : ''}
+                {member.birthday || (member.birthYear ? `${member.birthYear}` : 'غير محدد')}
+                {member.birthday && member.birthYear ? ` (${member.birthYear})` : ''}
+                {member.birthYear
+                  ? ` · ${Math.max(1, new Date().getFullYear() - member.birthYear)} سنة`
+                  : ''}
               </span>
             </div>
             {visibleFields.map((field) => {

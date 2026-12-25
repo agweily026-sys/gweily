@@ -571,6 +571,7 @@ function GweilyApp() {
     fullName: string;
     email: string;
     password: string;
+    birthYear?: number;
     relation: string;
     branch: string;
     inviteCode: string;
@@ -627,7 +628,10 @@ function GweilyApp() {
         city: 'القاهرة',
         bio: 'انضممت إلى شبكة عائلة جويلي.',
         birthday: '',
-        birthYear: 1995,
+        birthYear:
+          typeof payload.birthYear === 'number' && Number.isFinite(payload.birthYear)
+            ? Math.min(2035, Math.max(1850, Math.round(payload.birthYear)))
+            : 1995,
         role: 'member',
         status: finalStatus,
         isSeeded: false,

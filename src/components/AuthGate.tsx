@@ -43,6 +43,7 @@ interface AuthGateProps {
     fullName: string;
     email: string;
     password: string;
+    birthYear?: number;
     relation: string;
     branch: string;
     inviteCode: string;
@@ -75,6 +76,7 @@ export function AuthGate({
   const [password, setPassword] = useState('');
   const [inviteCode, setInviteCode] = useState('');
   const [fullName, setFullName] = useState(firebaseUser?.displayName || '');
+  const [age, setAge] = useState('');
   const [relation, setRelation] = useState('');
   const [branch, setBranch] = useState(
     appConfig.defaultBranch || appConfig.branches[0] || 'الفرع الرئيسي - القاهرة'
@@ -105,10 +107,18 @@ export function AuthGate({
           setBusy(false);
           return;
         }
+        const ageNum = Number(age.trim());
+        if (!age.trim() || !Number.isInteger(ageNum) || ageNum < 5 || ageNum > 120) {
+          setLocalError('يرجى إدخال عمر صحيح بين 5 و 120 سنة.');
+          setBusy(false);
+          return;
+        }
+        const computedBirthYear = Math.min(2035, Math.max(1850, new Date().getFullYear() - ageNum));
         await onEmailSignUp({
           fullName: fullName.trim(),
           email: cleanEmail,
           password,
+          birthYear: computedBirthYear,
           relation: relation.trim(),
           branch: branch.trim() || appConfig.defaultBranch || appConfig.branches[0] || 'الفرع الرئيسي - القاهرة',
           inviteCode: inviteCode.trim().toUpperCase(),
@@ -192,7 +202,10 @@ export function AuthGate({
           city: 'القاهرة',
           bio: 'انضممت حديثاً إلى شبكة عائلة جويلي الخاصة.',
           birthday: '',
-          birthYear: 1995,
+          birthYear:
+            Number.isInteger(Number(age.trim())) && Number(age.trim()) >= 5 && Number(age.trim()) <= 120
+              ? Math.min(2035, Math.max(1850, new Date().getFullYear() - Number(age.trim())))
+              : 1995,
           role: 'member',
           status: 'approved',
           isSeeded: false,
@@ -262,7 +275,10 @@ export function AuthGate({
         city: 'القاهرة',
         bio: 'انضممت إلى شبكة عائلة جويلي.',
         birthday: '',
-        birthYear: 1995,
+        birthYear:
+          Number.isInteger(Number(age.trim())) && Number(age.trim()) >= 5 && Number(age.trim()) <= 120
+            ? Math.min(2035, Math.max(1850, new Date().getFullYear() - Number(age.trim())))
+            : 1995,
         role: 'member',
         status: autoApprove ? 'approved' : 'pending',
         isSeeded: false,
@@ -477,14 +493,27 @@ export function AuthGate({
               ) : (
                 <form onSubmit={handleEmailAuthSubmit} className="space-y-3 mb-4">
                   {mode === 'signup' && (
-                    <input
-                      type="text"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="الاسم الكامل بالعربية"
-                      required
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-sm focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
-                    />
+                    <>
+                      <input
+                        type="text"
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        placeholder="الاسم الكامل بالعربية"
+                        required
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-sm focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
+                      />
+                      <input
+                        type="number"
+                        min={5}
+                        max={120}
+                        inputMode="numeric"
+                        value={age}
+                        onChange={(e) => setAge(e.target.value)}
+                        placeholder="العمر (مثال: 28)"
+                        required
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-sm text-right focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
+                      />
+                    </>
                   )}
                   <input
                     type="email"
@@ -669,6 +698,16 @@ export function AuthGate({
                       placeholder="الاسم الكامل بالعربية"
                       required
                       className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-sm focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
+                    />
+                    <input
+                      type="number"
+                      min={5}
+                      max={120}
+                      inputMode="numeric"
+                      value={age}
+                      onChange={(e) => setAge(e.target.value)}
+                      placeholder="العمر (مثال: 28)"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-sm text-right focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
                     />
                     <input
                       type="text"
