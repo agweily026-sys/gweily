@@ -217,7 +217,7 @@ export interface AppNotification {
   recipientId: string;
   actorId: string;
   actorName: string;
-  type: 'reaction' | 'comment' | 'tag' | 'event' | 'join_request' | 'message';
+  type: 'reaction' | 'comment' | 'tag' | 'post' | 'event' | 'join_request' | 'message';
   title: string;
   body?: string;
   targetPage: 'feed' | 'tree' | 'albums' | 'events' | 'messages' | 'admin' | 'modules';

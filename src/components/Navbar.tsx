@@ -36,6 +36,7 @@ interface NavbarProps {
   onToggleTheme: () => void;
   notifications: AppNotification[];
   onMarkAllRead: () => Promise<void>;
+  onMarkOneRead?: (id: string) => Promise<void>;
   onSignOut: () => Promise<void>;
   onOpenMyProfile: () => void;
 }
@@ -61,6 +62,7 @@ export function Navbar({
   onToggleTheme,
   notifications,
   onMarkAllRead,
+  onMarkOneRead,
   onSignOut,
   onOpenMyProfile,
 }: NavbarProps) {
@@ -222,6 +224,9 @@ export function Navbar({
                         type="button"
                         onClick={() => {
                           setNotifOpen(false);
+                          if (!n.read && onMarkOneRead) {
+                            void onMarkOneRead(n.id);
+                          }
                           onNavigate(n.targetPage);
                         }}
                         className={`w-full text-right px-4 py-3 hover:bg-[#F8F9FB] dark:hover:bg-[#1C2736] transition-colors cursor-pointer ${

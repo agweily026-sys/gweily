@@ -20,8 +20,13 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
+import {
+  broadcastFamilyNotifications,
+  sendFamilyNotification,
+} from '../lib/notifications';
 import type { ChatMessage, ChatThread, Member } from '../types/gweily';
 import { Avatar } from './Avatar';
+import { EmojiPickerButton } from './EmojiPickerButton';
 
 interface MessagesPageProps {
   currentMember: Member;
@@ -182,6 +187,36 @@ export function MessagesPage({
         lastSenderName: currentMember.fullName,
         updatedAt: serverTimestamp(),
       });
+
+      const currentThread = threads.find((t) => t.id === activeThreadId);
+      if (currentThread?.type === 'direct' && currentThread.participantIds?.length) {
+        const recipients = currentThread.participantIds.filter(
+          (uid) => uid !== currentMember.id
+        );
+        for (const uid of recipients) {
+          void sendFamilyNotification({
+            recipientId: uid,
+            actor: currentMember,
+            type: 'message',
+            title: `رسالة جديدة من ${currentMember.fullName}`,
+            body: text.slice(0, 120),
+            targetPage: 'messages',
+          });
+        }
+      } else {
+        const groupRecipients = members
+          .filter((m) => m.id !== currentMember.id && m.status !== 'suspended' && !m.isSeeded)
+          .map((m) => m.id);
+        void broadcastFamilyNotifications({
+          recipientIds: groupRecipients,
+          actor: currentMember,
+          type: 'message',
+          title: 'رسالة جديدة في مجموعة العيلة',
+          body: `${currentMember.fullName}: ${text.slice(0, 100)}`,
+          targetPage: 'messages',
+        });
+      }
+
       setDraft('');
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `chat_threads/${activeThreadId}/messages`);
@@ -348,6 +383,11 @@ export function MessagesPage({
           onSubmit={handleSend}
           className="p-4 border-t border-[#E4E7EC] dark:border-[#243245] flex items-center gap-2 bg-white dark:bg-[#151E2B]"
         >
+          <EmojiPickerButton
+            onSelect={(emoji) => setDraft((prev) => `${prev}${emoji}`)}
+            align="right"
+            placement="top"
+          />
           <input
             type="text"
             value={draft}

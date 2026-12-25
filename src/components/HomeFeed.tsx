@@ -42,6 +42,10 @@ import {
 } from '../lib/firebase';
 import { formatBytesArabic, uploadCompressedFamilyImage } from '../lib/imageUpload';
 import {
+  broadcastFamilyNotifications,
+  sendFamilyNotification,
+} from '../lib/notifications';
+import {
   REACTION_META,
   type AppConfig,
   type Comment,
@@ -50,6 +54,7 @@ import {
   type ReactionType,
 } from '../types/gweily';
 import { Avatar, SafeImage } from './Avatar';
+import { EmojiPickerButton } from './EmojiPickerButton';
 
 interface HomeFeedProps {
   currentMember: Member;
@@ -164,6 +169,40 @@ export function HomeFeed({
       if (taggedNames.length > 0) payload.taggedMemberNames = taggedNames.slice(0, 10);
 
       await addDoc(collection(db, 'posts'), payload);
+
+      // Send real-time notifications for tagged members & family feed
+      const taggedMembers = members.filter(
+        (m) => m.id !== currentMember.id && taggedNames.includes(m.fullName)
+      );
+      const taggedIds = new Set(taggedMembers.map((m) => m.id));
+      for (const m of taggedMembers) {
+        void sendFamilyNotification({
+          recipientId: m.id,
+          actor: currentMember,
+          type: 'tag',
+          title: `أشار إليك ${currentMember.fullName} في منشور`,
+          body: (text || 'منشور جديد مع صورة').slice(0, 120),
+          targetPage: 'feed',
+        });
+      }
+      const otherRecipients = members
+        .filter(
+          (m) =>
+            m.id !== currentMember.id &&
+            m.status !== 'suspended' &&
+            !m.isSeeded &&
+            !taggedIds.has(m.id)
+        )
+        .map((m) => m.id);
+      void broadcastFamilyNotifications({
+        recipientIds: otherRecipients,
+        actor: currentMember,
+        type: 'post',
+        title: `منشور جديد من ${currentMember.fullName}`,
+        body: (text || 'شارك صورة جديدة مع العيلة').slice(0, 120),
+        targetPage: 'feed',
+      });
+
       setContent('');
       setImageUrl('');
       setUploadNote('');
@@ -393,6 +432,13 @@ export function HomeFeed({
                 <UserCheck className="w-4 h-4 text-[#2D6A4F] dark:text-[#74C69D]" />
                 <span>إشارة</span>
               </button>
+              <EmojiPickerButton
+                onSelect={(emoji) => setContent((prev) => `${prev}${emoji}`)}
+                showLabel
+                label="إيموشن"
+                align="right"
+                placement="top"
+              />
             </div>
             <button
               type="submit"
@@ -462,6 +508,14 @@ const REACTION_ICONS: Record<ReactionType, typeof ThumbsUp> = {
   haha: Smile,
   support: Sparkles,
   congrats: PartyPopper,
+};
+
+const REACTION_EMOJIS: Record<ReactionType, string> = {
+  like: '👍',
+  love: '❤️',
+  haha: '😂',
+  support: '👏',
+  congrats: '🎉',
 };
 
 export function PostCard({
@@ -542,6 +596,15 @@ export function PostCard({
         });
         if (wasNull) {
           await updateDoc(postRef, { reactionCount: increment(1), updatedAt: serverTimestamp() });
+          const label = appConfig.reactionLabels?.[type] || REACTION_META[type]?.label || type;
+          void sendFamilyNotification({
+            recipientId: post.authorId,
+            actor: currentMember,
+            type: 'reaction',
+            title: `تفاعل ${currentMember.fullName} مع منشورك`,
+            body: `${REACTION_EMOJIS[type] || ''} ${label}`.trim(),
+            targetPage: 'feed',
+          });
         }
       }
     } catch (err) {
@@ -569,6 +632,14 @@ export function PostCard({
       await updateDoc(doc(db, 'posts', post.id), {
         commentCount: increment(1),
         updatedAt: serverTimestamp(),
+      });
+      void sendFamilyNotification({
+        recipientId: post.authorId,
+        actor: currentMember,
+        type: 'comment',
+        title: `تعليق جديد من ${currentMember.fullName}`,
+        body: text.slice(0, 120),
+        targetPage: 'feed',
       });
       setCommentText('');
       setReplyToId(null);
@@ -865,7 +936,7 @@ export function PostCard({
               className="absolute bottom-full right-0 mb-1.5 bg-white dark:bg-[#1B2636] border border-[#DCE1E8] dark:border-[#2D3E54] rounded-2xl shadow-xl p-1.5 flex items-center gap-1 z-20"
             >
               {activeReactions.map((type) => {
-                const RIcon = REACTION_ICONS[type] || ThumbsUp;
+                const emoji = REACTION_EMOJIS[type] || '👍';
                 const label = appConfig.reactionLabels?.[type] || REACTION_META[type]?.label || type;
                 return (
                   <button
@@ -876,7 +947,7 @@ export function PostCard({
                       REACTION_META[type]?.colorClass || ''
                     }`}
                   >
-                    <RIcon className="w-3.5 h-3.5" />
+                    <span className="text-sm leading-none">{emoji}</span>
                     <span>{label}</span>
                   </button>
                 );
@@ -950,6 +1021,11 @@ export function PostCard({
 
           <form onSubmit={handleAddComment} className="flex items-center gap-2 pt-1">
             <Avatar initials={currentMember.initials} color={currentMember.avatarColor} name={currentMember.fullName} size="xs" />
+            <EmojiPickerButton
+              onSelect={(emoji) => setCommentText((prev) => `${prev}${emoji}`)}
+              align="right"
+              placement="top"
+            />
             <div className="flex-1 relative">
               <input
                 type="text"

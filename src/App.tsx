@@ -15,6 +15,7 @@ import {
   getDocs,
   increment,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -79,6 +80,8 @@ function GweilyApp() {
   const [joinRequest, setJoinRequest] = useState<JoinRequest | null>(null);
   const [bootstrapping, setBootstrapping] = useState(false);
   const signingUpRef = useRef(false);
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
+  const notifLoadedRef = useRef(false);
 
   const [activePage, setActivePage] = useState<NavPage>('feed');
   const [profileMemberId, setProfileMemberId] = useState<string>('');
@@ -449,11 +452,63 @@ function GweilyApp() {
         setCurrentMember(null);
         setIsAdmin(false);
         setJoinRequest(null);
+        setNotifications([]);
+        seenNotifIdsRef.current.clear();
+        notifLoadedRef.current = false;
       }
       setAuthReady(true);
     });
     return unsub;
   }, [resolveMemberSession]);
+
+  // Real-time notifications listener for active members
+  useEffect(() => {
+    if (
+      !currentMember ||
+      currentMember.status === 'pending' ||
+      currentMember.status === 'suspended'
+    ) {
+      return;
+    }
+
+    const q = query(
+      collection(db, 'notifications'),
+      where('recipientId', '==', currentMember.id),
+      limit(30)
+    );
+
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<AppNotification, 'id'>),
+          }))
+          .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+
+        if (!notifLoadedRef.current) {
+          list.forEach((n) => seenNotifIdsRef.current.add(n.id));
+          notifLoadedRef.current = true;
+        } else {
+          for (const n of list) {
+            if (!seenNotifIdsRef.current.has(n.id)) {
+              seenNotifIdsRef.current.add(n.id);
+              if (!n.read) {
+                showToast(n.title);
+              }
+            }
+          }
+        }
+        setNotifications(list);
+      },
+      (err) => {
+        console.warn('Notifications listener error:', err);
+      }
+    );
+
+    return unsub;
+  }, [currentMember?.id, currentMember?.status, showToast]);
 
   function mapAuthErrorArabic(err: unknown): string {
     const code = (err as { code?: string })?.code || '';
@@ -628,6 +683,17 @@ function GweilyApp() {
     }
   }
 
+  async function handleMarkOneRead(id: string) {
+    try {
+      await updateDoc(doc(db, 'notifications', id), { read: true });
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, read: true } : n))
+      );
+    } catch (err) {
+      console.warn('Mark notification read skipped:', err);
+    }
+  }
+
   function handleOpenProfile(memberId: string) {
     setProfileMemberId(memberId);
     setActivePage('profile');
@@ -759,6 +825,7 @@ function GweilyApp() {
         onToggleTheme={() => setIsDark((v) => !v)}
         notifications={notifications}
         onMarkAllRead={handleMarkAllRead}
+        onMarkOneRead={handleMarkOneRead}
         onSignOut={handleSignOut}
         onOpenMyProfile={() => handleOpenProfile(currentMember.id)}
       />

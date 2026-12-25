@@ -335,7 +335,7 @@ service cloud.firestore {
         data.recipientId is string && data.recipientId.size() <= 128 &&
         data.actorId is string && data.actorId.size() <= 128 &&
         data.actorName is string && data.actorName.size() <= 100 &&
-        (data.type in ['reaction', 'comment', 'tag', 'event', 'join_request', 'message']) &&
+        (data.type in ['reaction', 'comment', 'tag', 'post', 'event', 'join_request', 'message']) &&
         data.title is string && data.title.size() <= 140 &&
         isOptString(data, 'body', 300) &&
         (data.targetPage in ['feed', 'tree', 'albums', 'events', 'messages', 'modules', 'admin']) &&
