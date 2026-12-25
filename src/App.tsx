@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -78,6 +78,7 @@ function GweilyApp() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [joinRequest, setJoinRequest] = useState<JoinRequest | null>(null);
   const [bootstrapping, setBootstrapping] = useState(false);
+  const signingUpRef = useRef(false);
 
   const [activePage, setActivePage] = useState<NavPage>('feed');
   const [profileMemberId, setProfileMemberId] = useState<string>('');
@@ -343,11 +344,62 @@ function GweilyApp() {
           memberSnap = await getDoc(memberRef);
         }
 
+        const cfgSnap = await getDoc(doc(db, 'app_config', 'main'));
+        const cfgData = cfgSnap.exists() ? cfgSnap.data() : null;
+        const autoApprove = cfgData?.autoApproveNewUsers !== false;
+        const defaultBranch =
+          (typeof cfgData?.defaultBranch === 'string' && cfgData.defaultBranch.trim()) ||
+          DEFAULT_APP_CONFIG.defaultBranch ||
+          'الفرع الرئيسي - القاهرة';
+
+        if (!memberSnap.exists() && autoApprove) {
+          const displayName = (
+            user.displayName ||
+            user.email?.split('@')[0] ||
+            'عضو جويلي'
+          ).slice(0, 100);
+          await setDoc(memberRef, {
+            familyId: FAMILY_ID,
+            fullName: displayName,
+            initials: getInitials(displayName),
+            avatarColor: AVATAR_PALETTE[Math.abs(displayName.length) % AVATAR_PALETTE.length],
+            coverUrl: ASSETS.coverGarden,
+            generation: 3,
+            branch: defaultBranch,
+            relationLabel: 'فرد من عائلة جويلي',
+            city: 'القاهرة',
+            bio: 'انضممت إلى شبكة عائلة جويلي.',
+            birthday: '',
+            birthYear: 1995,
+            role: 'member',
+            status: 'approved',
+            isSeeded: false,
+            isOnline: true,
+            hasWhatsapp: false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          await setDoc(doc(db, 'users_private', user.uid), {
+            ownerId: user.uid,
+            email: (user.email || '').slice(0, 160),
+            phone: '',
+            updatedAt: serverTimestamp(),
+          });
+          memberSnap = await getDoc(memberRef);
+        }
+
         if (memberSnap.exists()) {
-          const memberData: Member = {
+          let memberData: Member = {
             id: memberSnap.id,
             ...(memberSnap.data() as Omit<Member, 'id'>),
           };
+          if (memberData.status === 'pending' && autoApprove && !userIsAdmin) {
+            await updateDoc(memberRef, {
+              status: 'approved',
+              updatedAt: serverTimestamp(),
+            });
+            memberData = { ...memberData, status: 'approved' };
+          }
           setCurrentMember(memberData);
           setProfileMemberId(memberData.id);
           await loadAppConfig();
@@ -390,7 +442,9 @@ function GweilyApp() {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (user) {
-        await resolveMemberSession(user);
+        if (!signingUpRef.current) {
+          await resolveMemberSession(user);
+        }
       } else {
         setCurrentMember(null);
         setIsAdmin(false);
@@ -455,6 +509,7 @@ function GweilyApp() {
     inviteCode: string;
   }) {
     setAuthError('');
+    signingUpRef.current = true;
     try {
       const cred = await createUserWithEmailAndPassword(
         auth,
@@ -467,7 +522,7 @@ function GweilyApp() {
 
       const cfgSnap = await getDoc(doc(db, 'app_config', 'main'));
       const cfgData = cfgSnap.exists() ? cfgSnap.data() : null;
-      const autoApprove = cfgData?.autoApproveNewUsers === true;
+      const autoApprove = cfgData?.autoApproveNewUsers !== false;
       const defaultBranch =
         (typeof cfgData?.defaultBranch === 'string' && cfgData.defaultBranch.trim()) ||
         appConfig.defaultBranch ||
@@ -547,6 +602,8 @@ function GweilyApp() {
       console.error(err);
       setAuthError(mapAuthErrorArabic(err));
       throw err;
+    } finally {
+      signingUpRef.current = false;
     }
   }
 

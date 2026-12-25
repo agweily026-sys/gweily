@@ -418,7 +418,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   ],
   storageLimitMb: 500,
   openSignup: true,
-  autoApproveNewUsers: false,
+  autoApproveNewUsers: true,
   defaultBranch: 'الفرع الرئيسي - القاهرة',
 };
 

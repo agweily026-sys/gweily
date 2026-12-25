@@ -216,7 +216,7 @@ export function AuthGate({
     try {
       const cfgSnap = await getDoc(doc(db, 'app_config', 'main'));
       const cfgData = cfgSnap.exists() ? cfgSnap.data() : null;
-      const autoApprove = cfgData?.autoApproveNewUsers === true;
+      const autoApprove = cfgData?.autoApproveNewUsers !== false;
       const defaultBranch =
         (typeof cfgData?.defaultBranch === 'string' && cfgData.defaultBranch.trim()) ||
         appConfig.defaultBranch ||
@@ -352,14 +352,14 @@ export function AuthGate({
                 <Mail className="w-3.5 h-3.5 text-[#0F5C6E] dark:text-[#DEB05B]" />
                 <span>تسجيل الدخول أو إنشاء حساب بالرابط</span>
               </div>
-              <h2 className="text-2xl font-bold text-[#1B2D45] dark:text-white mb-1.5">
+              <h2 className={`text-2xl font-bold text-[#1B2D45] dark:text-white ${mode === 'login' ? 'mb-1.5' : 'mb-5'}`}>
                 {mode === 'login' ? 'مرحباً بعودتك' : 'انضم إلى عائلة جويلي'}
               </h2>
-              <p className="text-xs text-[#5A6778] dark:text-[#9AA8BC] mb-5 leading-relaxed">
-                {mode === 'login'
-                  ? 'سجّل الدخول بالبريد الإلكتروني وكلمة المرور أو باستخدام حساب Google.'
-                  : 'يمكن لأي شخص لديه رابط التطبيق إنشاء حساب جديد الآن. كود الدعوة اختياري للدخول الفوري.'}
-              </p>
+              {mode === 'login' && (
+                <p className="text-xs text-[#5A6778] dark:text-[#9AA8BC] mb-5 leading-relaxed">
+                  سجّل الدخول بالبريد الإلكتروني وكلمة المرور أو باستخدام حساب Google.
+                </p>
+              )}
 
               {/* Segmented mode switch */}
               <div className="grid grid-cols-2 gap-1 p-1 bg-[#F0F2F5] dark:bg-[#0D131C] rounded-xl mb-5">
@@ -430,35 +430,14 @@ export function AuthGate({
                   className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-sm text-right focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
                 />
                 {mode === 'signup' && (
-                  <>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <input
-                        type="text"
-                        value={relation}
-                        onChange={(e) => setRelation(e.target.value)}
-                        placeholder="صلة القرابة (اختياري)"
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-xs focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
-                      />
-                      <select
-                        value={branch}
-                        onChange={(e) => setBranch(e.target.value)}
-                        aria-label="فرع العيلة"
-                        className="w-full px-3 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-xs focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
-                      >
-                        {branchOptions.map((b) => (
-                          <option key={b} value={b}>{b}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <input
-                      type="text"
-                      value={inviteCode}
-                      onChange={(e) => setInviteCode(e.target.value)}
-                      placeholder="كود الدعوة (اختياري للتفعيل الفوري)"
-                      dir="ltr"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-xs text-center tracking-wider uppercase focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
-                    />
-                  </>
+                  <input
+                    type="text"
+                    value={inviteCode}
+                    onChange={(e) => setInviteCode(e.target.value)}
+                    placeholder="كود الدعوة (اختياري للتفعيل الفوري)"
+                    dir="ltr"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-xs text-center tracking-wider uppercase focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
+                  />
                 )}
                 <button
                   type="submit"

@@ -462,7 +462,7 @@ service cloud.firestore {
       allow delete: if isValidId(fieldId) && isAdmin();
     }
 
-    // 5. Family Members directory (non-PII, safe self-registration + suspension gate)
+    // 5. Family Members directory (non-PII, immediate activation by default unless disabled in app_config)
     match /members/{memberId} {
       allow get: if isValidId(memberId) && (isOwner(memberId) || isActiveMember());
       allow list: if isActiveMember() && existing().familyId == 'gweily';
@@ -471,19 +471,19 @@ service cloud.firestore {
           isAdmin() || (
             isOwner(memberId) &&
             incoming().role == 'member' && (
-              (
+              incoming().status == 'pending' || (
+                incoming().status == 'approved' && (
+                  !exists(/databases/$(database)/documents/app_config/main) ||
+                  !('autoApproveNewUsers' in get(/databases/$(database)/documents/app_config/main).data) ||
+                  get(/databases/$(database)/documents/app_config/main).data.autoApproveNewUsers == true
+                )
+              ) || (
                 ('inviteCodeUsed' in incoming()) &&
                 incoming().inviteCodeUsed is string &&
                 incoming().inviteCodeUsed.size() >= 4 &&
                 get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCodeUsed)).data.active == true &&
                 get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCodeUsed)).data.usesCount < get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCodeUsed)).data.maxUses &&
                 (!('status' in incoming()) || incoming().status == 'approved')
-              ) || (
-                incoming().status == 'pending'
-              ) || (
-                exists(/databases/$(database)/documents/app_config/main) &&
-                get(/databases/$(database)/documents/app_config/main).data.autoApproveNewUsers == true &&
-                incoming().status == 'approved'
               )
             )
           )
@@ -506,13 +506,22 @@ service cloud.firestore {
             isOwner(memberId) &&
             existing().status == 'pending' &&
             incoming().role == existing().role &&
-            incoming().status == 'approved' &&
-            ('inviteCodeUsed' in incoming()) &&
-            incoming().inviteCodeUsed is string &&
-            incoming().inviteCodeUsed.size() >= 4 &&
-            get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCodeUsed)).data.active == true &&
-            get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCodeUsed)).data.usesCount < get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCodeUsed)).data.maxUses &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'inviteCodeUsed', 'updatedAt'])
+            incoming().status == 'approved' && (
+              (
+                (
+                  !exists(/databases/$(database)/documents/app_config/main) ||
+                  !('autoApproveNewUsers' in get(/databases/$(database)/documents/app_config/main).data) ||
+                  get(/databases/$(database)/documents/app_config/main).data.autoApproveNewUsers == true
+                ) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              ) || (
+                ('inviteCodeUsed' in incoming()) &&
+                incoming().inviteCodeUsed is string &&
+                incoming().inviteCodeUsed.size() >= 4 &&
+                get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCodeUsed)).data.active == true &&
+                get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCodeUsed)).data.usesCount < get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCodeUsed)).data.maxUses &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'inviteCodeUsed', 'updatedAt'])
+              )
+            )
           )
         );
       allow delete: if isValidId(memberId) && isAdmin();
