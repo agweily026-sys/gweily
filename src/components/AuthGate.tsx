@@ -27,7 +27,7 @@ import {
   isValidFirestoreId,
   OperationType,
 } from '../lib/firebase';
-import type { AppConfig, JoinRequest, Member } from '../types/gweily';
+import { withGovernorateBranches, type AppConfig, type JoinRequest, type Member } from '../types/gweily';
 import { SafeImage } from './Avatar';
 
 interface AuthGateProps {
@@ -78,8 +78,9 @@ export function AuthGate({
   const [fullName, setFullName] = useState(firebaseUser?.displayName || '');
   const [age, setAge] = useState('');
   const [relation, setRelation] = useState('');
+  const branchOptions = withGovernorateBranches(appConfig.branches);
   const [branch, setBranch] = useState(
-    appConfig.defaultBranch || appConfig.branches[0] || 'الفرع الرئيسي - القاهرة'
+    firebaseUser ? appConfig.defaultBranch || branchOptions[0] || 'القاهرة' : ''
   );
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -113,6 +114,11 @@ export function AuthGate({
           setBusy(false);
           return;
         }
+        if (!branch.trim()) {
+          setLocalError('يرجى اختيار المحافظة.');
+          setBusy(false);
+          return;
+        }
         const computedBirthYear = Math.min(2035, Math.max(1850, new Date().getFullYear() - ageNum));
         await onEmailSignUp({
           fullName: fullName.trim(),
@@ -120,7 +126,7 @@ export function AuthGate({
           password,
           birthYear: computedBirthYear,
           relation: relation.trim(),
-          branch: branch.trim() || appConfig.defaultBranch || appConfig.branches[0] || 'الفرع الرئيسي - القاهرة',
+          branch: branch.trim(),
           inviteCode: inviteCode.trim().toUpperCase(),
         });
       }
@@ -197,9 +203,9 @@ export function AuthGate({
           avatarColor: color,
           coverUrl: ASSETS.coverGarden,
           generation: 3,
-          branch: (data.branch && String(data.branch).trim()) || branch.trim() || appConfig.defaultBranch || 'الفرع الرئيسي - القاهرة',
+          branch: (data.branch && String(data.branch).trim()) || branch.trim() || appConfig.defaultBranch || 'القاهرة',
           relationLabel: relation.trim() || 'فرد من عائلة جويلي',
-          city: 'القاهرة',
+          city: (branch.trim() || (data.branch && String(data.branch).trim()) || 'القاهرة').slice(0, 80),
           bio: 'انضممت حديثاً إلى شبكة عائلة جويلي الخاصة.',
           birthday: '',
           birthYear:
@@ -272,7 +278,7 @@ export function AuthGate({
         generation: 3,
         branch: chosenBranch,
         relationLabel: relationText,
-        city: 'القاهرة',
+        city: chosenBranch.slice(0, 80),
         bio: 'انضممت إلى شبكة عائلة جويلي.',
         birthday: '',
         birthYear:
@@ -333,9 +339,6 @@ export function AuthGate({
     }
   }
 
-  const branchOptions = appConfig.branches.length > 0
-    ? appConfig.branches
-    : ['الفرع الرئيسي - القاهرة'];
 
   return (
     <div
@@ -513,6 +516,18 @@ export function AuthGate({
                         required
                         className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-sm text-right focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
                       />
+                      <select
+                        value={branch}
+                        onChange={(e) => setBranch(e.target.value)}
+                        aria-label="المحافظة"
+                        required
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-sm focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
+                      >
+                        <option value="" disabled>اختر المحافظة (فرع العيلة)</option>
+                        {branchOptions.map((b) => (
+                          <option key={b} value={b}>{b}</option>
+                        ))}
+                      </select>
                     </>
                   )}
                   <input

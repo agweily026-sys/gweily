@@ -39,6 +39,7 @@ import {
   DEFAULT_APP_CONFIG,
   isAdminOrModeratorRole,
   isSuperAdminRole,
+  withGovernorateBranches,
   type Album,
   type AppConfig,
   type AppNotification,
@@ -224,10 +225,11 @@ function GweilyApp() {
             Array.isArray(data.activeReactions) && data.activeReactions.length > 0
               ? data.activeReactions
               : DEFAULT_APP_CONFIG.activeReactions,
-          branches:
+          branches: withGovernorateBranches(
             Array.isArray(data.branches) && data.branches.length > 0
               ? data.branches
-              : DEFAULT_APP_CONFIG.branches,
+              : DEFAULT_APP_CONFIG.branches
+          ),
           generationLabels:
             Array.isArray(data.generationLabels) && data.generationLabels.length > 0
               ? data.generationLabels
@@ -625,7 +627,7 @@ function GweilyApp() {
         generation: 3,
         branch: finalBranch,
         relationLabel: relationText,
-        city: 'القاهرة',
+        city: chosenBranch.slice(0, 80),
         bio: 'انضممت إلى شبكة عائلة جويلي.',
         birthday: '',
         birthYear:

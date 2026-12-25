@@ -126,7 +126,7 @@ service cloud.firestore {
         ]) &&
         data.familyId == 'gweily' &&
         data.familyTitle is string && data.familyTitle.size() >= 1 && data.familyTitle.size() <= 60 &&
-        data.branches is list && data.branches.size() >= 1 && data.branches.size() <= 30 &&
+        data.branches is list && data.branches.size() >= 1 && data.branches.size() <= 60 &&
         data.generationLabels is list && data.generationLabels.size() >= 1 && data.generationLabels.size() <= 10 &&
         data.activeReactions is list && data.activeReactions.size() >= 1 && data.activeReactions.size() <= 10 &&
         data.reactionLabels is map && data.reactionLabels.size() <= 12 &&

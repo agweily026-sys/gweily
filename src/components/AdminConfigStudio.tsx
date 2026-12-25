@@ -73,7 +73,7 @@ export function AdminConfigPanel({
       await setDoc(doc(db, 'app_config', 'main'), {
         familyId: FAMILY_ID,
         familyTitle: draft.familyTitle.trim().slice(0, 60) || 'جويلي',
-        branches: draft.branches.slice(0, 30),
+        branches: draft.branches.slice(0, 60),
         generationLabels: draft.generationLabels.slice(0, 10),
         activeReactions: draft.activeReactions.length ? draft.activeReactions : ['like'],
         reactionLabels: draft.reactionLabels,

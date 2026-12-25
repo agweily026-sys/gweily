@@ -371,16 +371,51 @@ export const REACTION_META: Record<
   congrats: { label: 'مبروك', short: 'مبروك', colorClass: 'text-[#6A4C93] dark:text-[#C0A2E8]' },
 };
 
+export const EGYPT_GOVERNORATES: string[] = [
+  'القاهرة',
+  'الجيزة',
+  'الإسكندرية',
+  'الدقهلية',
+  'البحر الأحمر',
+  'البحيرة',
+  'الفيوم',
+  'الغربية',
+  'الإسماعيلية',
+  'المنوفية',
+  'المنيا',
+  'القليوبية',
+  'الوادي الجديد',
+  'السويس',
+  'أسوان',
+  'أسيوط',
+  'بني سويف',
+  'بورسعيد',
+  'دمياط',
+  'الشرقية',
+  'جنوب سيناء',
+  'كفر الشيخ',
+  'مطروح',
+  'الأقصر',
+  'قنا',
+  'شمال سيناء',
+  'سوهاج',
+];
+
+export function withGovernorateBranches(branches?: string[]): string[] {
+  const base = Array.isArray(branches) ? branches.filter(Boolean) : [];
+  return Array.from(new Set([...base, ...EGYPT_GOVERNORATES]));
+}
+
 export const DEFAULT_APP_CONFIG: AppConfig = {
   id: 'main',
   familyId: 'gweily',
   familyTitle: 'جويلي',
-  branches: [
+  branches: withGovernorateBranches([
     'الفرع الرئيسي - القاهرة',
     'فرع المهندس طارق',
     'فرع د. خالد',
     'فرع سلمى',
-  ],
+  ]),
   generationLabels: [
     'الجيل الأول · الأجداد والمؤسسون',
     'الجيل الثاني · الآباء والأعمام',
