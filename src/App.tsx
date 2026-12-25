@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  createUserWithEmailAndPassword,
   onAuthStateChanged,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import {
@@ -10,22 +13,24 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   limit,
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { ADMIN_EMAIL, ASSETS, FAMILY_ID } from './lib/assets';
+import { ADMIN_EMAIL, ASSETS, AVATAR_PALETTE, FAMILY_ID } from './lib/assets';
 import {
   auth,
   db,
   getInitials,
   googleProvider,
   handleFirestoreError,
+  isValidFirestoreId,
   OperationType,
-  testConnection,
 } from './lib/firebase';
 import { seedGweilyFamilyIfNeeded } from './lib/seedData';
 import {
@@ -101,11 +106,6 @@ function GweilyApp() {
       // ignore storage quota errors
     }
   }, [isDark]);
-
-  // Startup connection check
-  useEffect(() => {
-    testConnection();
-  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -350,10 +350,22 @@ function GweilyApp() {
           };
           setCurrentMember(memberData);
           setProfileMemberId(memberData.id);
-          setJoinRequest(null);
-          await refreshAllData(user.uid);
+          await loadAppConfig();
+          if (memberData.status === 'pending' && !userIsAdmin) {
+            const reqSnap = await getDoc(doc(db, 'join_requests', `req-${user.uid}`));
+            if (reqSnap.exists()) {
+              setJoinRequest({
+                id: reqSnap.id,
+                ...(reqSnap.data() as Omit<JoinRequest, 'id'>),
+              });
+            }
+          } else {
+            setJoinRequest(null);
+            await refreshAllData(user.uid);
+          }
         } else {
           setCurrentMember(null);
+          await loadAppConfig();
           const reqSnap = await getDoc(doc(db, 'join_requests', `req-${user.uid}`));
           if (reqSnap.exists()) {
             setJoinRequest({
@@ -371,7 +383,7 @@ function GweilyApp() {
         setBootstrapping(false);
       }
     },
-    [refreshAllData]
+    [loadAppConfig, refreshAllData]
   );
 
   useEffect(() => {
@@ -389,13 +401,152 @@ function GweilyApp() {
     return unsub;
   }, [resolveMemberSession]);
 
+  function mapAuthErrorArabic(err: unknown): string {
+    const code = (err as { code?: string })?.code || '';
+    switch (code) {
+      case 'auth/email-already-in-use':
+        return 'هذا البريد الإلكتروني مسجل بالفعل. سجّل الدخول بدلاً من ذلك.';
+      case 'auth/invalid-credential':
+      case 'auth/wrong-password':
+      case 'auth/user-not-found':
+        return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
+      case 'auth/weak-password':
+        return 'كلمة المرور ضعيفة. يرجى استخدام 6 أحرف على الأقل.';
+      case 'auth/invalid-email':
+        return 'صيغة البريد الإلكتروني غير صحيحة.';
+      case 'auth/too-many-requests':
+        return 'تمت عدة محاولات متتالية. يرجى الانتظار قليلاً والمحاولة مجدداً.';
+      case 'auth/operation-not-allowed':
+        return 'تسجيل الدخول بالبريد الإلكتروني وكلمة المرور غير مفعّل بعد في لوحة تحكم Firebase Authentication.';
+      case 'auth/popup-closed-by-user':
+        return 'تم إغلاق نافذة تسجيل الدخول قبل إتمام العملية.';
+      default:
+        return 'تعذر إتمام عملية الدخول. يرجى المحاولة مرة أخرى.';
+    }
+  }
+
   async function handleGoogleSignIn() {
     setAuthError('');
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
       console.error(err);
-      setAuthError('تعذر تسجيل الدخول عبر جوجل. يرجى السماح بالنوافذ المنبثقة والمحاولة مجدداً.');
+      setAuthError(mapAuthErrorArabic(err));
+    }
+  }
+
+  async function handleEmailSignIn(email: string, password: string) {
+    setAuthError('');
+    try {
+      await signInWithEmailAndPassword(auth, email, password);
+    } catch (err) {
+      console.error(err);
+      setAuthError(mapAuthErrorArabic(err));
+      throw err;
+    }
+  }
+
+  async function handleEmailSignUp(payload: {
+    fullName: string;
+    email: string;
+    password: string;
+    relation: string;
+    branch: string;
+    inviteCode: string;
+  }) {
+    setAuthError('');
+    try {
+      const cred = await createUserWithEmailAndPassword(
+        auth,
+        payload.email,
+        payload.password
+      );
+      const user = cred.user;
+      const cleanName = payload.fullName.trim().slice(0, 100) || 'عضو جويلي';
+      await updateProfile(user, { displayName: cleanName });
+
+      const cfgSnap = await getDoc(doc(db, 'app_config', 'main'));
+      const cfgData = cfgSnap.exists() ? cfgSnap.data() : null;
+      const autoApprove = cfgData?.autoApproveNewUsers === true;
+      const defaultBranch =
+        (typeof cfgData?.defaultBranch === 'string' && cfgData.defaultBranch.trim()) ||
+        appConfig.defaultBranch ||
+        appConfig.branches[0] ||
+        'الفرع الرئيسي - القاهرة';
+      const chosenBranch = payload.branch.trim() || defaultBranch;
+
+      let inviteValid = false;
+      let inviteBranch = '';
+      const cleanCode = payload.inviteCode.trim().toUpperCase();
+      if (cleanCode && isValidFirestoreId(cleanCode)) {
+        const codeSnap = await getDoc(doc(db, 'invite_codes', cleanCode));
+        if (codeSnap.exists()) {
+          const codeData = codeSnap.data();
+          if (codeData.active && codeData.usesCount < codeData.maxUses) {
+            inviteValid = true;
+            inviteBranch = typeof codeData.branch === 'string' ? codeData.branch.trim() : '';
+          }
+        }
+      }
+
+      const finalStatus = inviteValid || autoApprove ? 'approved' : 'pending';
+      const finalBranch = inviteBranch || chosenBranch;
+      const relationText = payload.relation.trim().slice(0, 120) || 'فرد من عائلة جويلي';
+
+      await setDoc(doc(db, 'members', user.uid), {
+        familyId: FAMILY_ID,
+        fullName: cleanName,
+        initials: getInitials(cleanName),
+        avatarColor: AVATAR_PALETTE[Math.abs(cleanName.length) % AVATAR_PALETTE.length],
+        coverUrl: ASSETS.coverGarden,
+        generation: 3,
+        branch: finalBranch,
+        relationLabel: relationText,
+        city: 'القاهرة',
+        bio: 'انضممت إلى شبكة عائلة جويلي.',
+        birthday: '',
+        birthYear: 1995,
+        role: 'member',
+        status: finalStatus,
+        isSeeded: false,
+        isOnline: true,
+        hasWhatsapp: false,
+        ...(inviteValid ? { inviteCodeUsed: cleanCode } : {}),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      await setDoc(doc(db, 'users_private', user.uid), {
+        ownerId: user.uid,
+        email: payload.email.slice(0, 160),
+        phone: '',
+        updatedAt: serverTimestamp(),
+      });
+
+      if (inviteValid) {
+        await updateDoc(doc(db, 'invite_codes', cleanCode), {
+          usesCount: increment(1),
+          updatedAt: serverTimestamp(),
+        });
+      } else if (finalStatus === 'pending') {
+        await setDoc(doc(db, 'join_requests', `req-${user.uid}`), {
+          familyId: FAMILY_ID,
+          requesterId: user.uid,
+          fullName: cleanName,
+          relationToFamily: relationText,
+          email: payload.email.slice(0, 160),
+          note: 'تسجيل مباشر عبر البريد الإلكتروني',
+          status: 'pending',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      await resolveMemberSession(user);
+    } catch (err) {
+      console.error(err);
+      setAuthError(mapAuthErrorArabic(err));
+      throw err;
     }
   }
 
@@ -454,14 +605,22 @@ function GweilyApp() {
     );
   }
 
-  if (!firebaseUser || !currentMember) {
+  const userIsSuperAdmin = isAdmin || isSuperAdminRole(currentMember?.role);
+  const userCanAccessAdmin =
+    userIsSuperAdmin || isAdminOrModeratorRole(currentMember?.role);
+
+  if (!firebaseUser || !currentMember || (currentMember.status === 'pending' && !userIsSuperAdmin)) {
     return (
       <AuthGate
         firebaseUser={firebaseUser}
+        pendingMember={currentMember?.status === 'pending' ? currentMember : null}
         joinRequest={joinRequest}
+        appConfig={appConfig}
         isDark={isDark}
         onToggleTheme={() => setIsDark((v) => !v)}
         onGoogleSignIn={handleGoogleSignIn}
+        onEmailSignIn={handleEmailSignIn}
+        onEmailSignUp={handleEmailSignUp}
         onSignOut={handleSignOut}
         onMembershipActivated={async () => {
           if (firebaseUser) await resolveMemberSession(firebaseUser);
@@ -471,10 +630,6 @@ function GweilyApp() {
       />
     );
   }
-
-  const userIsSuperAdmin = isAdmin || isSuperAdminRole(currentMember.role);
-  const userCanAccessAdmin =
-    userIsSuperAdmin || isAdminOrModeratorRole(currentMember.role);
 
   if (currentMember.status === 'suspended' && !userIsSuperAdmin) {
     return (

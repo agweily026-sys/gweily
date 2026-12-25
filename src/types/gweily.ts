@@ -258,6 +258,9 @@ export interface AppConfig {
   announcement: AnnouncementBanner;
   navItems: NavItemConfig[];
   storageLimitMb: number;
+  openSignup?: boolean;
+  autoApproveNewUsers?: boolean;
+  defaultBranch?: string;
   updatedBy?: string;
   updatedAt?: Timestamp | null;
 }
@@ -414,6 +417,9 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
     { id: 'modules', label: 'استطلاعات', visible: true },
   ],
   storageLimitMb: 500,
+  openSignup: true,
+  autoApproveNewUsers: false,
+  defaultBranch: 'الفرع الرئيسي - القاهرة',
 };
 
 export function isSuperAdminRole(role?: UserRole): boolean {

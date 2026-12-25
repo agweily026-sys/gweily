@@ -120,7 +120,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'familyId', 'familyTitle', 'branches', 'generationLabels',
           'activeReactions', 'reactionLabels', 'features', 'announcement',
-          'navItems', 'storageLimitMb', 'updatedBy', 'updatedAt'
+          'navItems', 'storageLimitMb', 'openSignup', 'autoApproveNewUsers',
+          'defaultBranch', 'updatedBy', 'updatedAt'
         ]) &&
         data.familyId == 'gweily' &&
         data.familyTitle is string && data.familyTitle.size() >= 1 && data.familyTitle.size() <= 60 &&
@@ -132,6 +133,9 @@ service cloud.firestore {
         data.announcement is map && data.announcement.size() <= 5 &&
         data.navItems is list && data.navItems.size() >= 1 && data.navItems.size() <= 12 &&
         data.storageLimitMb is number && data.storageLimitMb >= 50 && data.storageLimitMb <= 50000 &&
+        isOptBool(data, 'openSignup') &&
+        isOptBool(data, 'autoApproveNewUsers') &&
+        isOptString(data, 'defaultBranch', 80) &&
         isOptString(data, 'updatedBy', 128) &&
         data.updatedAt is timestamp;
     }
@@ -438,9 +442,9 @@ service cloud.firestore {
       allow create, update: if isValidId(docId) && isAdmin() && isValidAppMeta(incoming()) && incoming().updatedAt == request.time;
     }
 
-    // 3. Dynamic App Config (readable by approved members, writable by admins only)
+    // 3. Dynamic App Config (readable by signed-in users for signup policy & branches, writable by admins only)
     match /app_config/{docId} {
-      allow get: if isValidId(docId) && isActiveMember();
+      allow get: if isValidId(docId) && isSignedIn();
       allow create, update: if isValidId(docId) && isAdmin() && isValidAppConfig(incoming()) && incoming().updatedAt == request.time;
     }
 
@@ -458,28 +462,38 @@ service cloud.firestore {
       allow delete: if isValidId(fieldId) && isAdmin();
     }
 
-    // 5. Family Members directory (non-PII, with suspension gate)
+    // 5. Family Members directory (non-PII, safe self-registration + suspension gate)
     match /members/{memberId} {
       allow get: if isValidId(memberId) && (isOwner(memberId) || isActiveMember());
       allow list: if isActiveMember() && existing().familyId == 'gweily';
       allow create: if isValidId(memberId) && isSignedIn() && isValidMember(incoming()) &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time && (
           isAdmin() || (
-            isVerified() &&
             isOwner(memberId) &&
-            incoming().role == 'member' &&
-            (!('status' in incoming()) || incoming().status == 'approved') &&
-            ('inviteCodeUsed' in incoming()) &&
-            incoming().inviteCodeUsed.size() >= 4 &&
-            get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCodeUsed)).data.active == true &&
-            get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCodeUsed)).data.usesCount < get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCodeUsed)).data.maxUses
+            incoming().role == 'member' && (
+              (
+                ('inviteCodeUsed' in incoming()) &&
+                incoming().inviteCodeUsed is string &&
+                incoming().inviteCodeUsed.size() >= 4 &&
+                get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCodeUsed)).data.active == true &&
+                get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCodeUsed)).data.usesCount < get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCodeUsed)).data.maxUses &&
+                (!('status' in incoming()) || incoming().status == 'approved')
+              ) || (
+                incoming().status == 'pending'
+              ) || (
+                exists(/databases/$(database)/documents/app_config/main) &&
+                get(/databases/$(database)/documents/app_config/main).data.autoApproveNewUsers == true &&
+                incoming().status == 'approved'
+              )
+            )
           )
         );
-      allow update: if isValidId(memberId) && isActiveMember() && isValidMember(incoming()) &&
+      allow update: if isValidId(memberId) && isSignedIn() && isValidMember(incoming()) &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().familyId == existing().familyId && (
           isAdmin() || (
+            isActiveMember() &&
             isOwner(memberId) &&
             incoming().role == existing().role &&
             (!('status' in existing()) || incoming().status == existing().status) &&
@@ -488,6 +502,17 @@ service cloud.firestore {
               'relationLabel', 'city', 'bio', 'birthday', 'birthYear',
               'customFields', 'isOnline', 'hasWhatsapp', 'updatedAt'
             ])
+          ) || (
+            isOwner(memberId) &&
+            existing().status == 'pending' &&
+            incoming().role == existing().role &&
+            incoming().status == 'approved' &&
+            ('inviteCodeUsed' in incoming()) &&
+            incoming().inviteCodeUsed is string &&
+            incoming().inviteCodeUsed.size() >= 4 &&
+            get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCodeUsed)).data.active == true &&
+            get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCodeUsed)).data.usesCount < get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCodeUsed)).data.maxUses &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'inviteCodeUsed', 'updatedAt'])
           )
         );
       allow delete: if isValidId(memberId) && isAdmin();
@@ -512,7 +537,7 @@ service cloud.firestore {
     match /join_requests/{requestId} {
       allow get: if isValidId(requestId) && isSignedIn() && (isModeratorOrAdmin() || existing().requesterId == request.auth.uid);
       allow list: if isSignedIn() && (isModeratorOrAdmin() || existing().requesterId == request.auth.uid);
-      allow create: if isValidId(requestId) && isVerified() && isValidJoinRequest(incoming()) &&
+      allow create: if isValidId(requestId) && isSignedIn() && isValidJoinRequest(incoming()) &&
         incoming().requesterId == request.auth.uid &&
         incoming().status == 'pending' &&
         incoming().createdAt == request.time &&
@@ -540,7 +565,6 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
           isModeratorOrAdmin() || (
-            isVerified() &&
             existing().active == true &&
             existing().usesCount < existing().maxUses &&
             incoming().usesCount == existing().usesCount + 1 &&

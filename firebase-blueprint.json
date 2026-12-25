@@ -56,6 +56,9 @@
         "announcement": { "type": "object" },
         "navItems": { "type": "array" },
         "storageLimitMb": { "type": "number" },
+        "openSignup": { "type": "boolean" },
+        "autoApproveNewUsers": { "type": "boolean" },
+        "defaultBranch": { "type": "string", "maxLength": 80 },
         "updatedBy": { "type": "string", "maxLength": 128 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

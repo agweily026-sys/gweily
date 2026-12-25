@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   limit,
   query,
@@ -150,26 +151,35 @@ export function AdminPage({
         status: 'approved',
         updatedAt: serverTimestamp(),
       });
-      await setDoc(doc(db, 'members', req.requesterId), {
-        familyId: FAMILY_ID,
-        fullName: req.fullName,
-        initials: getInitials(req.fullName),
-        avatarColor: AVATAR_PALETTE[Math.abs(req.fullName.length) % AVATAR_PALETTE.length],
-        coverUrl: ASSETS.coverGarden,
-        generation: 3,
-        branch: appConfig.branches[0] || 'الفرع الرئيسي - القاهرة',
-        relationLabel: req.relationToFamily,
-        city: 'القاهرة',
-        bio: 'فرد معتمد في شبكة عائلة جويلي.',
-        birthday: '',
-        role: 'member',
-        status: 'approved',
-        isSeeded: false,
-        isOnline: false,
-        hasWhatsapp: false,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const memRef = doc(db, 'members', req.requesterId);
+      const memSnap = await getDoc(memRef);
+      if (memSnap.exists()) {
+        await updateDoc(memRef, {
+          status: 'approved',
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(memRef, {
+          familyId: FAMILY_ID,
+          fullName: req.fullName,
+          initials: getInitials(req.fullName),
+          avatarColor: AVATAR_PALETTE[Math.abs(req.fullName.length) % AVATAR_PALETTE.length],
+          coverUrl: ASSETS.coverGarden,
+          generation: 3,
+          branch: appConfig.defaultBranch || appConfig.branches[0] || 'الفرع الرئيسي - القاهرة',
+          relationLabel: req.relationToFamily,
+          city: 'القاهرة',
+          bio: 'فرد معتمد في شبكة عائلة جويلي.',
+          birthday: '',
+          role: 'member',
+          status: 'approved',
+          isSeeded: false,
+          isOnline: false,
+          hasWhatsapp: false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
       await logAuditAction(currentMember, 'قبول طلب انضمام', 'join_requests', req.id, req.fullName);
       onNotify(`تم قبول عضوية ${req.fullName}.`);
       await loadAdminData();
@@ -179,13 +189,41 @@ export function AdminPage({
     }
   }
 
+  async function handleApprovePendingMember(member: Member) {
+    if (!isSuperAdmin) return;
+    try {
+      await updateDoc(doc(db, 'members', member.id), {
+        status: 'approved',
+        updatedAt: serverTimestamp(),
+      });
+      const reqRef = doc(db, 'join_requests', `req-${member.id}`);
+      const reqSnap = await getDoc(reqRef);
+      if (reqSnap.exists()) {
+        await updateDoc(reqRef, {
+          status: 'approved',
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await logAuditAction(currentMember, 'اعتماد عضو جديد', 'members', member.id, member.fullName);
+      onNotify(`تم اعتماد وتفعيل حساب ${member.fullName}.`);
+      await onRefreshAll();
+      await loadAdminData();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `members/${member.id}`);
+    }
+  }
+
   async function handleRejectRequest(req: JoinRequest) {
-    await updateDoc(doc(db, 'join_requests', req.id), {
-      status: 'rejected',
-      updatedAt: serverTimestamp(),
-    });
-    await logAuditAction(currentMember, 'رفض طلب انضمام', 'join_requests', req.id, req.fullName);
-    await loadAdminData();
+    try {
+      await updateDoc(doc(db, 'join_requests', req.id), {
+        status: 'rejected',
+        updatedAt: serverTimestamp(),
+      });
+      await logAuditAction(currentMember, 'رفض طلب انضمام', 'join_requests', req.id, req.fullName);
+      await loadAdminData();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `join_requests/${req.id}`);
+    }
   }
 
   async function handleRoleChange(member: Member, newRole: UserRole) {
@@ -430,13 +468,27 @@ export function AdminPage({
                     </p>
                     <p className="text-xs text-[#5A6778] dark:text-[#9AA8BC]">
                       {m.branch} · الجيل {m.generation} ·{' '}
-                      {m.status === 'suspended' ? 'موقوف' : 'معتمد'}
+                      {m.status === 'suspended'
+                        ? 'موقوف'
+                        : m.status === 'pending'
+                          ? 'قيد المراجعة'
+                          : 'معتمد'}
                     </p>
                   </div>
                 </div>
 
                 {isSuperAdmin && m.id !== currentMember.id && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {m.status === 'pending' && (
+                      <button
+                        type="button"
+                        onClick={() => handleApprovePendingMember(m)}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#1E634B] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>اعتماد</span>
+                      </button>
+                    )}
                     <select
                       value={m.role === 'admin' ? 'super_admin' : m.role}
                       onChange={(e) => handleRoleChange(m, e.target.value as UserRole)}

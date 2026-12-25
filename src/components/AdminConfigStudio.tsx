@@ -81,6 +81,9 @@ export function AdminConfigPanel({
         announcement: draft.announcement,
         navItems: draft.navItems,
         storageLimitMb: Number(draft.storageLimitMb) || 500,
+        openSignup: draft.openSignup !== false,
+        autoApproveNewUsers: Boolean(draft.autoApproveNewUsers),
+        defaultBranch: (draft.defaultBranch || draft.branches[0] || 'الفرع الرئيسي - القاهرة').slice(0, 80),
         updatedBy: currentMember.id,
         updatedAt: serverTimestamp(),
       });
@@ -235,6 +238,63 @@ export function AdminConfigPanel({
               <option value="gold">ذهبي دافئ</option>
               <option value="info">أزرق هادئ</option>
               <option value="success">أخضر مناسبة</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      {/* Registration Policy */}
+      <section className="bg-white dark:bg-[#151E2B] border border-[#E4E7EC] dark:border-[#243245] rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-[#1B2D45] dark:text-white">
+              سياسة التسجيل والانضمام بالرابط
+            </h2>
+            <p className="text-[11px] text-[#5A6778] dark:text-[#9AA8BC] mt-0.5">
+              تحكم في حالة الحسابات الجديدة التي تسجل عبر البريد الإلكتروني أو جوجل بدون كود دعوة.
+            </p>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-2.5">
+            <label className="flex items-center justify-between gap-3 text-xs p-3 rounded-xl bg-[#F8F9FB] dark:bg-[#0D131C] cursor-pointer">
+              <span className="font-medium text-[#1B2D45] dark:text-white">
+                السماح بإنشاء حسابات جديدة لكل من يملك الرابط
+              </span>
+              <input
+                type="checkbox"
+                checked={draft.openSignup !== false}
+                onChange={(e) => setDraft({ ...draft, openSignup: e.target.checked })}
+              />
+            </label>
+            <label className="flex items-center justify-between gap-3 text-xs p-3 rounded-xl bg-[#F8F9FB] dark:bg-[#0D131C] cursor-pointer">
+              <div>
+                <p className="font-medium text-[#1B2D45] dark:text-white">
+                  تفعيل الأعضاء الجدد تلقائياً (Approved)
+                </p>
+                <p className="text-[11px] text-[#5A6778] dark:text-[#9AA8BC]">
+                  عند الإيقاف، تدخل الحسابات الجديدة بحالة قيد المراجعة حتى يعتمدها المدير.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(draft.autoApproveNewUsers)}
+                onChange={(e) => setDraft({ ...draft, autoApproveNewUsers: e.target.checked })}
+              />
+            </label>
+          </div>
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-[#1B2D45] dark:text-white">
+              الفرع الافتراضي للمسجلين الجدد
+            </label>
+            <select
+              value={draft.defaultBranch || draft.branches[0] || ''}
+              onChange={(e) => setDraft({ ...draft, defaultBranch: e.target.value })}
+              className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-xs"
+            >
+              {(draft.branches.length > 0 ? draft.branches : ['الفرع الرئيسي - القاهرة']).map((b) => (
+                <option key={b} value={b}>{b}</option>
+              ))}
             </select>
           </div>
         </div>
