@@ -47,6 +47,7 @@ interface AuthGateProps {
     branch: string;
     inviteCode: string;
   }) => Promise<void>;
+  onPasswordReset: (email: string) => Promise<void>;
   onSignOut: () => Promise<void>;
   onMembershipActivated: () => Promise<void>;
   onRequestSubmitted: (req: JoinRequest) => void;
@@ -63,12 +64,13 @@ export function AuthGate({
   onGoogleSignIn,
   onEmailSignIn,
   onEmailSignUp,
+  onPasswordReset,
   onSignOut,
   onMembershipActivated,
   onRequestSubmitted,
   authError,
 }: AuthGateProps) {
-  const [mode, setMode] = useState<'login' | 'signup'>('login');
+  const [mode, setMode] = useState<'login' | 'signup' | 'reset'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [inviteCode, setInviteCode] = useState('');
@@ -112,6 +114,28 @@ export function AuthGate({
           inviteCode: inviteCode.trim().toUpperCase(),
         });
       }
+    } catch {
+      // Error surfaced via authError from parent
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleResetSubmit(e: FormEvent) {
+    e.preventDefault();
+    setLocalError('');
+    setSuccessMsg('');
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setLocalError('يرجى إدخال بريد إلكتروني صحيح لإرسال رابط الاستعادة.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await onPasswordReset(cleanEmail);
+      setSuccessMsg(
+        'تم إرسال رابط استعادة كلمة السر إلى بريدك الإلكتروني. تفقد صندوق الوارد أو الرسائل غير المرغوب فيها واتبع الرابط لتعيين كلمة مرور جديدة.'
+      );
     } catch {
       // Error surfaced via authError from parent
     } finally {
@@ -353,45 +377,65 @@ export function AuthGate({
                 <span>تسجيل الدخول أو إنشاء حساب بالرابط</span>
               </div>
               <h2 className={`text-2xl font-bold text-[#1B2D45] dark:text-white ${mode === 'login' ? 'mb-1.5' : 'mb-5'}`}>
-                {mode === 'login' ? 'مرحباً بعودتك' : 'انضم إلى عائلة جويلي'}
+                {mode === 'login'
+                  ? 'مرحباً بعودتك'
+                  : mode === 'reset'
+                    ? 'استعادة كلمة السر'
+                    : 'انضم إلى عائلة جويلي'}
               </h2>
               {mode === 'login' && (
                 <p className="text-xs text-[#5A6778] dark:text-[#9AA8BC] mb-5 leading-relaxed">
                   سجّل الدخول بالبريد الإلكتروني وكلمة المرور أو باستخدام حساب Google.
                 </p>
               )}
+              {mode === 'reset' && (
+                <p className="text-xs text-[#5A6778] dark:text-[#9AA8BC] mb-5 leading-relaxed">
+                  أدخل بريدك الإلكتروني المسجل وسنرسل لك رابطاً آمناً لإعادة تعيين كلمة المرور.
+                </p>
+              )}
 
               {/* Segmented mode switch */}
-              <div className="grid grid-cols-2 gap-1 p-1 bg-[#F0F2F5] dark:bg-[#0D131C] rounded-xl mb-5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode('login');
-                    setLocalError('');
-                  }}
-                  className={`py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-                    mode === 'login'
-                      ? 'bg-white dark:bg-[#1B2D45] text-[#1B2D45] dark:text-white shadow-sm'
-                      : 'text-[#5A6778] dark:text-[#9AA8BC] hover:text-[#1B2D45] dark:hover:text-white'
-                  }`}
-                >
-                  تسجيل الدخول
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode('signup');
-                    setLocalError('');
-                  }}
-                  className={`py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-                    mode === 'signup'
-                      ? 'bg-white dark:bg-[#1B2D45] text-[#1B2D45] dark:text-white shadow-sm'
-                      : 'text-[#5A6778] dark:text-[#9AA8BC] hover:text-[#1B2D45] dark:hover:text-white'
-                  }`}
-                >
-                  إنشاء حساب جديد
-                </button>
-              </div>
+              {mode !== 'reset' && (
+                <div className="grid grid-cols-2 gap-1 p-1 bg-[#F0F2F5] dark:bg-[#0D131C] rounded-xl mb-5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('login');
+                      setLocalError('');
+                      setSuccessMsg('');
+                    }}
+                    className={`py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                      mode === 'login'
+                        ? 'bg-white dark:bg-[#1B2D45] text-[#1B2D45] dark:text-white shadow-sm'
+                        : 'text-[#5A6778] dark:text-[#9AA8BC] hover:text-[#1B2D45] dark:hover:text-white'
+                    }`}
+                  >
+                    تسجيل الدخول
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('signup');
+                      setLocalError('');
+                      setSuccessMsg('');
+                    }}
+                    className={`py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                      mode === 'signup'
+                        ? 'bg-white dark:bg-[#1B2D45] text-[#1B2D45] dark:text-white shadow-sm'
+                        : 'text-[#5A6778] dark:text-[#9AA8BC] hover:text-[#1B2D45] dark:hover:text-white'
+                    }`}
+                  >
+                    إنشاء حساب جديد
+                  </button>
+                </div>
+              )}
+
+              {successMsg && (
+                <div className="mb-4 p-3 rounded-xl bg-[#EDF7F3] dark:bg-[#162C24] border border-[#B7DFCF] dark:border-[#2C5A48] text-xs text-[#1E634B] dark:text-[#86DAB8] flex items-start gap-2 leading-relaxed">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{successMsg}</span>
+                </div>
+              )}
 
               {(authError || localError) && (
                 <div className="mb-4 p-3 rounded-xl bg-[#FDF2F2] dark:bg-[#2F1A1E] border border-[#F2C6C6] dark:border-[#632D35] text-xs text-[#9B2C2C] dark:text-[#F4A1AA]">
@@ -399,61 +443,111 @@ export function AuthGate({
                 </div>
               )}
 
-              <form onSubmit={handleEmailAuthSubmit} className="space-y-3 mb-4">
-                {mode === 'signup' && (
+              {mode === 'reset' ? (
+                <form onSubmit={handleResetSubmit} className="space-y-3 mb-4">
                   <input
-                    type="text"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="الاسم الكامل بالعربية"
-                    required
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-sm focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
-                  />
-                )}
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="البريد الإلكتروني"
-                  dir="ltr"
-                  required
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-sm text-right focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
-                />
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={mode === 'signup' ? 'كلمة المرور (6 أحرف على الأقل)' : 'كلمة المرور'}
-                  dir="ltr"
-                  required
-                  minLength={6}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-sm text-right focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
-                />
-                {mode === 'signup' && (
-                  <input
-                    type="text"
-                    value={inviteCode}
-                    onChange={(e) => setInviteCode(e.target.value)}
-                    placeholder="كود الدعوة (اختياري للتفعيل الفوري)"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="البريد الإلكتروني"
                     dir="ltr"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-xs text-center tracking-wider uppercase focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
+                    required
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-sm text-right focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
                   />
-                )}
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="w-full py-3 px-5 rounded-xl bg-[#0F5C6E] dark:bg-[#C8963E] text-white dark:text-[#0D131C] font-semibold text-sm hover:opacity-92 disabled:opacity-60 transition-opacity cursor-pointer flex items-center justify-center gap-2"
-                >
-                  {mode === 'login' ? <Mail className="w-4 h-4" /> : <UserPlus className="w-4 h-4" />}
-                  <span>
-                    {busy
-                      ? 'جاري التنفيذ...'
-                      : mode === 'login'
-                        ? 'دخول بالبريد الإلكتروني'
-                        : 'إنشاء الحساب والانضمام'}
-                  </span>
-                </button>
-              </form>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full py-3 px-5 rounded-xl bg-[#0F5C6E] dark:bg-[#C8963E] text-white dark:text-[#0D131C] font-semibold text-sm hover:opacity-92 disabled:opacity-60 transition-opacity cursor-pointer flex items-center justify-center gap-2"
+                  >
+                    <Mail className="w-4 h-4" />
+                    <span>{busy ? 'جاري الإرسال...' : 'إرسال رابط استعادة كلمة السر'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('login');
+                      setLocalError('');
+                      setSuccessMsg('');
+                    }}
+                    className="w-full py-2.5 px-4 rounded-xl border border-[#DCE1E8] dark:border-[#243245] text-xs font-semibold text-[#3C4A5B] dark:text-[#CBD5E1] hover:bg-[#F4F5F7] dark:hover:bg-[#1E2A3A] cursor-pointer"
+                  >
+                    العودة لتسجيل الدخول
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleEmailAuthSubmit} className="space-y-3 mb-4">
+                  {mode === 'signup' && (
+                    <input
+                      type="text"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="الاسم الكامل بالعربية"
+                      required
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-sm focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
+                    />
+                  )}
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="البريد الإلكتروني"
+                    dir="ltr"
+                    required
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-sm text-right focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
+                  />
+                  <div className="space-y-1.5">
+                    <input
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder={mode === 'signup' ? 'كلمة المرور (6 أحرف على الأقل)' : 'كلمة المرور'}
+                      dir="ltr"
+                      required
+                      minLength={6}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-sm text-right focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
+                    />
+                    {mode === 'login' && (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMode('reset');
+                            setLocalError('');
+                            setSuccessMsg('');
+                          }}
+                          className="text-xs font-medium text-[#0F5C6E] dark:text-[#DEB05B] hover:underline cursor-pointer"
+                        >
+                          نسيت كلمة السر؟
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  {mode === 'signup' && (
+                    <input
+                      type="text"
+                      value={inviteCode}
+                      onChange={(e) => setInviteCode(e.target.value)}
+                      placeholder="كود الدعوة (اختياري للتفعيل الفوري)"
+                      dir="ltr"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-xs text-center tracking-wider uppercase focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
+                    />
+                  )}
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full py-3 px-5 rounded-xl bg-[#0F5C6E] dark:bg-[#C8963E] text-white dark:text-[#0D131C] font-semibold text-sm hover:opacity-92 disabled:opacity-60 transition-opacity cursor-pointer flex items-center justify-center gap-2"
+                  >
+                    {mode === 'login' ? <Mail className="w-4 h-4" /> : <UserPlus className="w-4 h-4" />}
+                    <span>
+                      {busy
+                        ? 'جاري التنفيذ...'
+                        : mode === 'login'
+                          ? 'دخول بالبريد الإلكتروني'
+                          : 'إنشاء الحساب والانضمام'}
+                    </span>
+                  </button>
+                </form>
+              )}
 
               <div className="relative flex py-2 items-center mb-4">
                 <div className="flex-grow border-t border-[#E4E7EC] dark:border-[#243245]" />

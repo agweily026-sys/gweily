@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -544,6 +545,17 @@ function GweilyApp() {
     }
   }
 
+  async function handlePasswordReset(email: string) {
+    setAuthError('');
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+    } catch (err) {
+      console.error(err);
+      setAuthError(mapAuthErrorArabic(err));
+      throw err;
+    }
+  }
+
   async function handleEmailSignIn(email: string, password: string) {
     setAuthError('');
     try {
@@ -744,6 +756,7 @@ function GweilyApp() {
         onGoogleSignIn={handleGoogleSignIn}
         onEmailSignIn={handleEmailSignIn}
         onEmailSignUp={handleEmailSignUp}
+        onPasswordReset={handlePasswordReset}
         onSignOut={handleSignOut}
         onMembershipActivated={async () => {
           if (firebaseUser) await resolveMemberSession(firebaseUser);

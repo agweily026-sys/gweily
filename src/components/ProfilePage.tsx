@@ -1,16 +1,26 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import {
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  sendPasswordResetEmail,
+  updatePassword,
+} from 'firebase/auth';
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import {
   Cake,
   Check,
+  CheckCircle2,
   Edit3,
+  KeyRound,
+  Lock,
+  Mail,
   MapPin,
   MessageCircle,
   Phone,
   Users,
 } from 'lucide-react';
 import { ASSETS } from '../lib/assets';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   ROLE_LABELS,
   type AppConfig,
@@ -48,7 +58,7 @@ export function ProfilePage({
   onStartDirectChat,
   onNotify,
 }: ProfilePageProps) {
-  const [activeTab, setActiveTab] = useState<'posts' | 'photos' | 'about'>('posts');
+  const [activeTab, setActiveTab] = useState<'posts' | 'photos' | 'about' | 'security'>('posts');
   const [editing, setEditing] = useState(false);
   const [bio, setBio] = useState(member.bio || '');
   const [city, setCity] = useState(member.city || '');
@@ -56,6 +66,13 @@ export function ProfilePage({
   const [birthday, setBirthday] = useState(member.birthday || '');
   const [customFields, setCustomFields] = useState<Record<string, string>>(member.customFields || {});
   const [saving, setSaving] = useState(false);
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwError, setPwError] = useState('');
+  const [pwSuccess, setPwSuccess] = useState('');
 
   useEffect(() => {
     setBio(member.bio || '');
@@ -258,13 +275,14 @@ export function ProfilePage({
             </form>
           )}
 
-          <div className="flex items-center gap-1 border-t border-[#F0F2F5] dark:border-[#223042] pt-2">
+          <div className="flex flex-wrap items-center gap-1 border-t border-[#F0F2F5] dark:border-[#223042] pt-2">
             {(
               [
-                { id: 'posts', label: `المنشورات (${memberPosts.length})` },
-                { id: 'photos', label: `الصور (${memberPhotos.length})` },
-                { id: 'about', label: 'عن العضو' },
-              ] as const
+                { id: 'posts' as const, label: `المنشورات (${memberPosts.length})` },
+                { id: 'photos' as const, label: `الصور (${memberPhotos.length})` },
+                { id: 'about' as const, label: 'عن العضو' },
+                ...(isMe ? [{ id: 'security' as const, label: 'كلمة السر والأمان' }] : []),
+              ]
             ).map((tab) => (
               <button
                 key={tab.id}
@@ -359,6 +377,173 @@ export function ProfilePage({
           </div>
         </section>
       )}
+
+      {activeTab === 'security' && isMe && (() => {
+        const user = auth.currentUser;
+        const hasPasswordProvider = Boolean(
+          user?.providerData?.some((p) => p.providerId === 'password')
+        );
+
+        async function handleChangePassword(e: FormEvent) {
+          e.preventDefault();
+          setPwError('');
+          setPwSuccess('');
+          if (!user || !user.email) {
+            setPwError('تعذر التحقق من جلسة المستخدم الحالية.');
+            return;
+          }
+          if (newPassword.length < 6) {
+            setPwError('كلمة المرور الجديدة يجب أن لا تقل عن 6 أحرف.');
+            return;
+          }
+          if (newPassword !== confirmPassword) {
+            setPwError('كلمتا المرور غير متطابقتين.');
+            return;
+          }
+          setPwBusy(true);
+          try {
+            const cred = EmailAuthProvider.credential(user.email, currentPassword);
+            await reauthenticateWithCredential(user, cred);
+            await updatePassword(user, newPassword);
+            setCurrentPassword('');
+            setNewPassword('');
+            setConfirmPassword('');
+            setPwSuccess('تم تغيير كلمة المرور بنجاح.');
+            onNotify('تم تحديث كلمة المرور الخاصة بحسابك بنجاح.');
+          } catch (err) {
+            const code = (err as { code?: string })?.code || '';
+            if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+              setPwError('كلمة المرور الحالية غير صحيحة.');
+            } else if (code === 'auth/weak-password') {
+              setPwError('كلمة المرور الجديدة ضعيفة جداً. اختر كلمة مرور أقوى.');
+            } else if (code === 'auth/too-many-requests') {
+              setPwError('تمت عدة محاولات متتالية. يرجى الانتظار قليلاً والمحاولة مجدداً.');
+            } else if (code === 'auth/requires-recent-login') {
+              setPwError('يرجى تسجيل الخروج ثم إعادة الدخول قبل تغيير كلمة المرور.');
+            } else {
+              setPwError('تعذر تغيير كلمة المرور. يرجى المحاولة مرة أخرى.');
+            }
+          } finally {
+            setPwBusy(false);
+          }
+        }
+
+        async function handleSendResetToMyEmail() {
+          if (!user?.email) return;
+          setPwError('');
+          setPwSuccess('');
+          setPwBusy(true);
+          try {
+            await sendPasswordResetEmail(auth, user.email);
+            setPwSuccess(
+              `تم إرسال رابط إعادة تعيين كلمة المرور إلى ${user.email}. تفقد صندوق الوارد أو الرسائل غير المرغوب فيها.`
+            );
+            onNotify('تم إرسال رابط استعادة كلمة السر على بريدك الإلكتروني.');
+          } catch {
+            setPwError('تعذر إرسال رابط إعادة التعيين حالياً. حاول مرة أخرى بعد قليل.');
+          } finally {
+            setPwBusy(false);
+          }
+        }
+
+        return (
+          <section className="bg-white dark:bg-[#151E2B] border border-[#E4E7EC] dark:border-[#243245] rounded-2xl p-6 space-y-5">
+            <div className="flex items-center gap-2">
+              <Lock className="w-4 h-4 text-[#0F5C6E] dark:text-[#DEB05B]" />
+              <h2 className="text-base font-bold text-[#1B2D45] dark:text-white">
+                كلمة المرور وأمان الحساب
+              </h2>
+            </div>
+
+            {!hasPasswordProvider ? (
+              <div className="p-4 rounded-xl bg-[#F8F9FB] dark:bg-[#0D131C] border border-[#E4E7EC] dark:border-[#243245] text-xs text-[#4F5D6E] dark:text-[#A3B1C6] leading-relaxed">
+                أنت مسجل الدخول عبر حساب Google ({user?.email}). تتم إدارة كلمة المرور مباشرة من إعدادات الأمان في حسابك على Google.
+              </div>
+            ) : (
+              <div className="space-y-4 max-w-md">
+                {pwSuccess && (
+                  <div className="p-3 rounded-xl bg-[#EDF7F3] dark:bg-[#162C24] border border-[#B7DFCF] dark:border-[#2C5A48] text-xs text-[#1E634B] dark:text-[#86DAB8] flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{pwSuccess}</span>
+                  </div>
+                )}
+                {pwError && (
+                  <div className="p-3 rounded-xl bg-[#FDF2F2] dark:bg-[#2F1A1E] border border-[#F2C6C6] dark:border-[#632D35] text-xs text-[#9B2C2C] dark:text-[#F4A1AA]">
+                    {pwError}
+                  </div>
+                )}
+
+                <form onSubmit={handleChangePassword} className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#2C3A4B] dark:text-[#E2E8F0] mb-1">
+                      كلمة المرور الحالية
+                    </label>
+                    <input
+                      type="password"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      dir="ltr"
+                      required
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-sm text-right focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#2C3A4B] dark:text-[#E2E8F0] mb-1">
+                      كلمة المرور الجديدة (6 أحرف على الأقل)
+                    </label>
+                    <input
+                      type="password"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      dir="ltr"
+                      minLength={6}
+                      required
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-sm text-right focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#2C3A4B] dark:text-[#E2E8F0] mb-1">
+                      تأكيد كلمة المرور الجديدة
+                    </label>
+                    <input
+                      type="password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      dir="ltr"
+                      minLength={6}
+                      required
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-sm text-right focus:outline-none focus:border-[#0F5C6E] dark:focus:border-[#DEB05B]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={pwBusy}
+                    className="px-5 py-2.5 rounded-xl bg-[#0F5C6E] dark:bg-[#C8963E] text-white dark:text-[#0D131C] text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>{pwBusy ? 'جاري التحديث...' : 'تغيير كلمة المرور'}</span>
+                  </button>
+                </form>
+
+                <div className="pt-4 border-t border-[#F0F2F5] dark:border-[#223042] flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-[#5A6778] dark:text-[#9AA8BC]">
+                    نسيت كلمة المرور الحالية؟
+                  </span>
+                  <button
+                    type="button"
+                    disabled={pwBusy}
+                    onClick={handleSendResetToMyEmail}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F5C6E] dark:text-[#DEB05B] hover:underline disabled:opacity-50 cursor-pointer"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>إرسال رابط استعادة على بريدي</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+        );
+      })()}
     </div>
   );
 }
