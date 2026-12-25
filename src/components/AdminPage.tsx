@@ -461,7 +461,7 @@ export function AdminPage({
             {members.map((m) => (
               <div key={m.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <Avatar initials={m.initials} color={m.avatarColor} name={m.fullName} size="sm" />
+                  <Avatar initials={m.initials} color={m.avatarColor} src={m.avatarUrl} name={m.fullName} size="sm" />
                   <div className="min-w-0">
                     <p className="text-sm font-bold text-[#1B2D45] dark:text-white truncate">
                       {m.fullName}

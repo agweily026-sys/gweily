@@ -228,6 +228,7 @@ export function HomeFeed({
             <Avatar
               initials={currentMember.initials}
               color={currentMember.avatarColor}
+              src={currentMember.avatarUrl}
               name={currentMember.fullName}
               size="md"
             />
@@ -461,6 +462,7 @@ export function HomeFeed({
               key={post.id}
               post={post}
               currentMember={currentMember}
+              members={members}
               isModeratorOrAdmin={isModeratorOrAdmin}
               appConfig={appConfig}
               onOpenProfile={onOpenProfile}
@@ -488,6 +490,7 @@ export function HomeFeed({
 interface PostCardProps {
   post: Post;
   currentMember: Member;
+  members?: Member[];
   isModeratorOrAdmin: boolean;
   appConfig: AppConfig;
   onOpenProfile: (memberId: string) => void;
@@ -514,12 +517,17 @@ const REACTION_EMOJIS: Record<ReactionType, string> = {
 export function PostCard({
   post,
   currentMember,
+  members = [],
   isModeratorOrAdmin,
   appConfig,
   onOpenProfile,
   onRefreshFeed,
   onNotify,
 }: PostCardProps) {
+  const getAvatarUrl = (userId: string): string | undefined => {
+    if (userId === currentMember.id) return currentMember.avatarUrl;
+    return members.find((m) => m.id === userId)?.avatarUrl;
+  };
   const [myReaction, setMyReaction] = useState<ReactionType | null>(null);
   const [localReactionCount, setLocalReactionCount] = useState(post.reactionCount);
   const [localCommentCount, setLocalCommentCount] = useState(post.commentCount);
@@ -783,7 +791,13 @@ export function PostCard({
       <div className="p-5 pb-3 flex items-start justify-between gap-3">
         <div className="flex items-start gap-3 min-w-0">
           <button type="button" onClick={() => onOpenProfile(post.authorId)} className="cursor-pointer shrink-0">
-            <Avatar initials={post.authorInitials} color={post.authorColor} name={post.authorName} size="md" />
+            <Avatar
+              initials={post.authorInitials}
+              color={post.authorColor}
+              src={getAvatarUrl(post.authorId)}
+              name={post.authorName}
+              size="md"
+            />
           </button>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-1.5 text-sm">
@@ -981,7 +995,13 @@ export function PostCard({
                 return (
                   <div key={c.id} className="space-y-2">
                     <div className="flex items-start gap-2.5">
-                      <Avatar initials={c.authorInitials} color={c.authorColor} name={c.authorName} size="xs" />
+                      <Avatar
+                        initials={c.authorInitials}
+                        color={c.authorColor}
+                        src={getAvatarUrl(c.authorId)}
+                        name={c.authorName}
+                        size="xs"
+                      />
                       <div className="flex-1 min-w-0">
                         <div className="bg-white dark:bg-[#1B2636] border border-[#E4E7EC] dark:border-[#263447] rounded-xl px-3.5 py-2">
                           <p className="text-xs font-bold text-[#1B2D45] dark:text-white">{c.authorName}</p>
@@ -997,7 +1017,13 @@ export function PostCard({
                       <div className="mr-8 space-y-2">
                         {replies.map((rep) => (
                           <div key={rep.id} className="flex items-start gap-2">
-                            <Avatar initials={rep.authorInitials} color={rep.authorColor} name={rep.authorName} size="xs" />
+                            <Avatar
+                              initials={rep.authorInitials}
+                              color={rep.authorColor}
+                              src={getAvatarUrl(rep.authorId)}
+                              name={rep.authorName}
+                              size="xs"
+                            />
                             <div className="bg-white dark:bg-[#1B2636] border border-[#E4E7EC] dark:border-[#263447] rounded-xl px-3 py-1.5 flex-1">
                               <p className="text-xs font-bold text-[#1B2D45] dark:text-white">{rep.authorName}</p>
                               <p className="text-xs text-[#2C3A4B] dark:text-[#DFE6EE] mt-0.5">{rep.content}</p>
@@ -1013,7 +1039,13 @@ export function PostCard({
           )}
 
           <form onSubmit={handleAddComment} className="flex items-center gap-2 pt-1">
-            <Avatar initials={currentMember.initials} color={currentMember.avatarColor} name={currentMember.fullName} size="xs" />
+            <Avatar
+              initials={currentMember.initials}
+              color={currentMember.avatarColor}
+              src={currentMember.avatarUrl}
+              name={currentMember.fullName}
+              size="xs"
+            />
             <EmojiPickerButton
               onSelect={(emoji) => setCommentText((prev) => `${prev}${emoji}`)}
               align="right"

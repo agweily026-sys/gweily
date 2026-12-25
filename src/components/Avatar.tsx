@@ -5,6 +5,7 @@ import { getCachedMediaUrl, resolveMediaUrl } from '../lib/imageUpload';
 interface AvatarProps {
   initials: string;
   color: string;
+  src?: string;
   name?: string;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
@@ -21,10 +22,58 @@ const SIZE_CLASSES: Record<NonNullable<AvatarProps['size']>, string> = {
 export function Avatar({
   initials,
   color,
+  src,
   name,
   size = 'md',
   className = '',
 }: AvatarProps) {
+  const isMediaRef = Boolean(src && src.startsWith('media://'));
+  const cached = isMediaRef ? getCachedMediaUrl(src) : null;
+  const [resolvedSrc, setResolvedSrc] = useState<string>(
+    isMediaRef ? cached || '' : src || ''
+  );
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+    if (!src) {
+      setResolvedSrc('');
+      return;
+    }
+    if (!src.startsWith('media://')) {
+      setResolvedSrc(src);
+      return;
+    }
+    const hit = getCachedMediaUrl(src);
+    if (hit) {
+      setResolvedSrc(hit);
+      return;
+    }
+    let cancelled = false;
+    resolveMediaUrl(src)
+      .then((dataUrl) => {
+        if (!cancelled) setResolvedSrc(dataUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [src]);
+
+  if (src && resolvedSrc && !failed) {
+    return (
+      <img
+        src={resolvedSrc}
+        alt={name ? `صورة ${name}` : 'صورة العضو'}
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className={`${SIZE_CLASSES[size]} rounded-full object-cover shrink-0 bg-[#E8EDF2] dark:bg-[#1E2A3A] ${className}`}
+      />
+    );
+  }
+
   return (
     <div
       role="img"

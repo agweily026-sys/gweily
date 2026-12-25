@@ -266,6 +266,13 @@ export function MessagesPage({
                     <Avatar
                       initials={t.title.slice(0, 2)}
                       color="#0F5C6E"
+                      src={
+                        members.find(
+                          (m) =>
+                            m.id !== currentMember.id &&
+                            (t.participantIds || []).includes(m.id)
+                        )?.avatarUrl
+                      }
                       name={t.title}
                       size="sm"
                     />
@@ -299,7 +306,7 @@ export function MessagesPage({
                     onClick={() => startDirectChat(m)}
                     className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[#F2F4F7] dark:hover:bg-[#1E2A3A] text-right cursor-pointer"
                   >
-                    <Avatar initials={m.initials} color={m.avatarColor} name={m.fullName} size="xs" />
+                    <Avatar initials={m.initials} color={m.avatarColor} src={m.avatarUrl} name={m.fullName} size="xs" />
                     <span className="text-xs text-[#2C3A4B] dark:text-[#E2E8F0] truncate">
                       {m.fullName}
                     </span>
@@ -318,7 +325,19 @@ export function MessagesPage({
               <Users className="w-4 h-4" />
             </div>
           ) : (
-            <Avatar initials={activeThread.title.slice(0, 2)} color="#0F5C6E" size="sm" />
+            <Avatar
+              initials={activeThread.title.slice(0, 2)}
+              color="#0F5C6E"
+              src={
+                members.find(
+                  (m) =>
+                    m.id !== currentMember.id &&
+                    (activeThread.participantIds || []).includes(m.id)
+                )?.avatarUrl
+              }
+              name={activeThread.title}
+              size="sm"
+            />
           )}
           <div>
             <h2 className="text-sm font-bold text-[#1B2D45] dark:text-white">
@@ -347,6 +366,7 @@ export function MessagesPage({
                     <Avatar
                       initials={msg.senderInitials}
                       color={msg.senderColor}
+                      src={members.find((m) => m.id === msg.senderId)?.avatarUrl}
                       name={msg.senderName}
                       size="xs"
                     />

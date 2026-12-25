@@ -74,7 +74,7 @@ service cloud.firestore {
     function isValidMember(data) {
       return data.keys().hasAll(['familyId', 'fullName', 'initials', 'avatarColor', 'generation', 'branch', 'role', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
-          'familyId', 'fullName', 'initials', 'avatarColor', 'coverUrl',
+          'familyId', 'fullName', 'initials', 'avatarColor', 'avatarUrl', 'coverUrl',
           'generation', 'branch', 'relationLabel', 'city', 'bio',
           'birthday', 'birthYear', 'role', 'status', 'customFields',
           'isSeeded', 'isOnline', 'hasWhatsapp', 'inviteCodeUsed',
@@ -84,6 +84,7 @@ service cloud.firestore {
         data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
         data.initials is string && data.initials.size() >= 1 && data.initials.size() <= 6 &&
         data.avatarColor is string && data.avatarColor.size() >= 3 && data.avatarColor.size() <= 30 &&
+        (!('avatarUrl' in data) || isSafeUrl(data.avatarUrl)) &&
         (!('coverUrl' in data) || isSafeUrl(data.coverUrl)) &&
         data.generation is number && data.generation >= 1 && data.generation <= 10 &&
         data.branch is string && data.branch.size() <= 80 &&
@@ -511,7 +512,7 @@ service cloud.firestore {
             incoming().role == existing().role &&
             (!('status' in existing()) || incoming().status == existing().status) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'fullName', 'initials', 'avatarColor', 'coverUrl', 'branch',
+              'fullName', 'initials', 'avatarColor', 'avatarUrl', 'coverUrl', 'branch',
               'relationLabel', 'city', 'bio', 'birthday', 'birthYear',
               'customFields', 'isOnline', 'hasWhatsapp', 'updatedAt'
             ])

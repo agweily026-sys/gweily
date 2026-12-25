@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   EmailAuthProvider,
   reauthenticateWithCredential,
@@ -8,6 +8,7 @@ import {
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import {
   Cake,
+  Camera,
   Check,
   CheckCircle2,
   Edit3,
@@ -17,10 +18,12 @@ import {
   MapPin,
   MessageCircle,
   Phone,
+  Trash2,
   Users,
 } from 'lucide-react';
 import { ASSETS } from '../lib/assets';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { uploadCompressedFamilyImage } from '../lib/imageUpload';
 import {
   ROLE_LABELS,
   type AppConfig,
@@ -66,6 +69,8 @@ export function ProfilePage({
   const [birthday, setBirthday] = useState(member.birthday || '');
   const [customFields, setCustomFields] = useState<Record<string, string>>(member.customFields || {});
   const [saving, setSaving] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -89,6 +94,47 @@ export function ProfilePage({
 
   const memberPosts = posts.filter((p) => p.authorId === member.id && (isModeratorOrAdmin || !p.hidden));
   const memberPhotos = memberPosts.filter((p) => p.imageUrl);
+
+  async function handleAvatarUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !isMe) return;
+    setUploadingAvatar(true);
+    try {
+      const result = await uploadCompressedFamilyImage(file);
+      await updateDoc(doc(db, 'members', member.id), {
+        avatarUrl: result.url,
+        updatedAt: serverTimestamp(),
+      });
+      onNotify('تم تحديث صورة البروفيل بنجاح.');
+      await onRefreshMembers();
+    } catch (err) {
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : 'تعذر تحديث صورة البروفيل. يرجى المحاولة مرة أخرى.'
+      );
+    } finally {
+      setUploadingAvatar(false);
+      if (avatarInputRef.current) avatarInputRef.current.value = '';
+    }
+  }
+
+  async function handleRemoveAvatar() {
+    if (!isMe || !member.avatarUrl) return;
+    setUploadingAvatar(true);
+    try {
+      await updateDoc(doc(db, 'members', member.id), {
+        avatarUrl: '',
+        updatedAt: serverTimestamp(),
+      });
+      onNotify('تمت إزالة صورة البروفيل.');
+      await onRefreshMembers();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `members/${member.id}`);
+    } finally {
+      setUploadingAvatar(false);
+    }
+  }
 
   async function handleSaveProfile(e: FormEvent) {
     e.preventDefault();
@@ -128,8 +174,37 @@ export function ProfilePage({
         <div className="px-6 pb-5 pt-0">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-10 relative z-10 mb-4">
             <div className="flex items-end gap-4">
-              <div className="ring-4 ring-white dark:ring-[#151E2B] rounded-full">
-                <Avatar initials={member.initials} color={member.avatarColor} name={member.fullName} size="xl" />
+              <div className="relative shrink-0">
+                <div className="ring-4 ring-white dark:ring-[#151E2B] rounded-full">
+                  <Avatar
+                    initials={member.initials}
+                    color={member.avatarColor}
+                    src={member.avatarUrl}
+                    name={member.fullName}
+                    size="xl"
+                  />
+                </div>
+                {isMe && (
+                  <>
+                    <input
+                      ref={avatarInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleAvatarUpload}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingAvatar}
+                      onClick={() => avatarInputRef.current?.click()}
+                      aria-label={member.avatarUrl ? 'تغيير صورة البروفيل' : 'إضافة صورة بروفيل'}
+                      title={member.avatarUrl ? 'تغيير صورة البروفيل' : 'إضافة صورة بروفيل'}
+                      className="absolute bottom-0 left-0 w-9 h-9 rounded-full bg-[#1B2D45] dark:bg-[#C8963E] text-white dark:text-[#0D131C] border-2 border-white dark:border-[#151E2B] flex items-center justify-center shadow-md hover:opacity-90 disabled:opacity-60 cursor-pointer transition-opacity"
+                    >
+                      <Camera className="w-4 h-4" />
+                    </button>
+                  </>
+                )}
               </div>
               <div className="pb-1">
                 <h1 className="text-xl md:text-2xl font-bold text-[#1B2D45] dark:text-white">
@@ -183,6 +258,36 @@ export function ProfilePage({
 
           {editing && (
             <form onSubmit={handleSaveProfile} className="mb-5 p-4 rounded-xl bg-[#F4F6F9] dark:bg-[#0D131C] space-y-3">
+              {isMe && (
+                <div className="flex flex-wrap items-center gap-2 pb-2 border-b border-[#E4E7EC] dark:border-[#243245]">
+                  <button
+                    type="button"
+                    disabled={uploadingAvatar}
+                    onClick={() => avatarInputRef.current?.click()}
+                    className="px-3.5 py-2 rounded-xl bg-[#0F5C6E]/10 dark:bg-[#DEB05B]/15 text-[#0F5C6E] dark:text-[#DEB05B] text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>
+                      {uploadingAvatar
+                        ? 'جاري رفع الصورة...'
+                        : member.avatarUrl
+                          ? 'تغيير صورة البروفيل'
+                          : 'إضافة صورة بروفيل'}
+                    </span>
+                  </button>
+                  {member.avatarUrl && (
+                    <button
+                      type="button"
+                      disabled={uploadingAvatar}
+                      onClick={handleRemoveAvatar}
+                      className="px-3 py-2 rounded-xl text-[#9B2C2C] dark:text-[#F4A1AA] hover:bg-[#FDF2F2] dark:hover:bg-[#2F1A1E] text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>إزالة الصورة</span>
+                    </button>
+                  )}
+                </div>
+              )}
               <textarea
                 rows={2}
                 value={bio}
@@ -313,6 +418,7 @@ export function ProfilePage({
                 key={p.id}
                 post={p}
                 currentMember={currentMember}
+                members={[member, currentMember]}
                 isModeratorOrAdmin={isModeratorOrAdmin}
                 appConfig={appConfig}
                 onOpenProfile={onOpenProfile}

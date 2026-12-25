@@ -236,6 +236,7 @@ export function FamilyTreePage({
                       <Avatar
                         initials={m.initials}
                         color={m.avatarColor}
+                        src={m.avatarUrl}
                         name={m.fullName}
                         size="md"
                       />

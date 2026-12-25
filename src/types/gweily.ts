@@ -31,6 +31,7 @@ export interface Member {
   fullName: string;
   initials: string;
   avatarColor: string;
+  avatarUrl?: string;
   coverUrl?: string;
   generation: number;
   branch: string;

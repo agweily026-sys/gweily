@@ -67,6 +67,7 @@ export function RightSidebar({
           <Avatar
             initials={currentMember.initials}
             color={currentMember.avatarColor}
+            src={currentMember.avatarUrl}
             name={currentMember.fullName}
             size="md"
           />
@@ -202,7 +203,7 @@ export function LeftSidebar({
                 onClick={() => onOpenProfile(member.id)}
                 className="w-full flex items-center gap-3 text-right hover:bg-[#F6F8FA] dark:hover:bg-[#1C2736] p-1.5 -mx-1.5 rounded-xl transition-colors cursor-pointer"
               >
-                <Avatar initials={member.initials} color={member.avatarColor} name={member.fullName} size="sm" />
+                <Avatar initials={member.initials} color={member.avatarColor} src={member.avatarUrl} name={member.fullName} size="sm" />
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-semibold text-[#1B2D45] dark:text-white truncate">
                     {member.fullName}
@@ -282,7 +283,7 @@ export function LeftSidebar({
                 className="w-full flex items-center justify-between gap-2 text-right hover:bg-[#F6F8FA] dark:hover:bg-[#1C2736] p-1.5 -mx-1.5 rounded-xl transition-colors cursor-pointer"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Avatar initials={m.initials} color={m.avatarColor} name={m.fullName} size="xs" />
+                  <Avatar initials={m.initials} color={m.avatarColor} src={m.avatarUrl} name={m.fullName} size="xs" />
                   <span className="text-xs font-medium text-[#2C3A4B] dark:text-[#E2E8F0] truncate">
                     {m.fullName}
                   </span>

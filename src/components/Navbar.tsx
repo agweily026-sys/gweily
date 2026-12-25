@@ -266,6 +266,7 @@ export function Navbar({
               <Avatar
                 initials={currentMember.initials}
                 color={currentMember.avatarColor}
+                src={currentMember.avatarUrl}
                 name={currentMember.fullName}
                 size="sm"
               />

@@ -126,6 +126,10 @@ function GweilyApp() {
       .map((d) => ({ id: d.id, ...(d.data() as Omit<Member, 'id'>) }))
       .sort((a, b) => a.generation - b.generation || a.fullName.localeCompare(b.fullName, 'ar'));
     setMembers(list);
+    setCurrentMember((prev) => {
+      if (!prev) return prev;
+      return list.find((m) => m.id === prev.id) || prev;
+    });
     return list;
   }, []);
 
