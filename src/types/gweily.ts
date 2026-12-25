@@ -218,12 +218,32 @@ export interface AppNotification {
   recipientId: string;
   actorId: string;
   actorName: string;
-  type: 'reaction' | 'comment' | 'tag' | 'post' | 'event' | 'join_request' | 'message';
+  type:
+    | 'reaction'
+    | 'comment'
+    | 'tag'
+    | 'post'
+    | 'event'
+    | 'join_request'
+    | 'message'
+    | 'friend_request'
+    | 'friend_accepted';
   title: string;
   body?: string;
   targetPage: 'feed' | 'tree' | 'albums' | 'events' | 'messages' | 'admin' | 'modules';
   read: boolean;
   createdAt?: Timestamp | null;
+}
+
+export interface Friendship {
+  id: string;
+  familyId: 'gweily';
+  userIds: string[];
+  requesterId: string;
+  recipientId: string;
+  status: 'pending' | 'accepted';
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
 }
 
 export interface NavItemConfig {

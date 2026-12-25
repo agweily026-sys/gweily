@@ -11,6 +11,7 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  Clock,
   Edit3,
   KeyRound,
   Lock,
@@ -19,7 +20,10 @@ import {
   MessageCircle,
   Phone,
   Trash2,
+  UserCheck,
+  UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import { ASSETS } from '../lib/assets';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
@@ -28,6 +32,7 @@ import {
   ROLE_LABELS,
   type AppConfig,
   type FieldDefinition,
+  type Friendship,
   type Member,
   type Post,
 } from '../types/gweily';
@@ -41,6 +46,10 @@ interface ProfilePageProps {
   appConfig: AppConfig;
   fieldDefinitions: FieldDefinition[];
   posts: Post[];
+  friendships: Friendship[];
+  onSendFriendRequest: (targetMember: Member) => Promise<void>;
+  onAcceptFriendRequest: (friendship: Friendship) => Promise<void>;
+  onRemoveFriendship: (friendship: Friendship) => Promise<void>;
   onRefreshFeed: () => Promise<void>;
   onRefreshMembers: () => Promise<void>;
   onOpenProfile: (memberId: string) => void;
@@ -55,6 +64,10 @@ export function ProfilePage({
   appConfig,
   fieldDefinitions,
   posts,
+  friendships,
+  onSendFriendRequest,
+  onAcceptFriendRequest,
+  onRemoveFriendship,
   onRefreshFeed,
   onRefreshMembers,
   onOpenProfile,
@@ -88,6 +101,9 @@ export function ProfilePage({
   }, [member.id, member.bio, member.city, member.branch, member.birthday, member.customFields]);
 
   const isMe = member.id === currentMember.id;
+  const activeFriendship = !isMe
+    ? friendships.find((f) => f.userIds.includes(member.id))
+    : undefined;
   const visibleFields = fieldDefinitions
     .filter((f) => f.visible)
     .sort((a, b) => a.order - b.order);
@@ -216,7 +232,58 @@ export function ProfilePage({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {!isMe && !activeFriendship && (
+                <button
+                  type="button"
+                  onClick={() => void onSendFriendRequest(member)}
+                  className="px-4 py-2 rounded-xl bg-[#0F5C6E] dark:bg-[#C8963E] text-white dark:text-[#0D131C] text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap hover:opacity-90"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>إضافة صديق</span>
+                </button>
+              )}
+              {!isMe && activeFriendship?.status === 'pending' && activeFriendship.requesterId === currentMember.id && (
+                <button
+                  type="button"
+                  onClick={() => void onRemoveFriendship(activeFriendship)}
+                  className="px-4 py-2 rounded-xl border border-[#DCE1E8] dark:border-[#2A3A4F] text-xs font-semibold text-[#5A6778] dark:text-[#CBD5E1] flex items-center gap-1.5 cursor-pointer whitespace-nowrap hover:border-[#9B2C2C] hover:text-[#9B2C2C]"
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>تم إرسال الطلب · إلغاء</span>
+                </button>
+              )}
+              {!isMe && activeFriendship?.status === 'pending' && activeFriendship.recipientId === currentMember.id && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void onAcceptFriendRequest(activeFriendship)}
+                    className="px-4 py-2 rounded-xl bg-[#0F5C6E] dark:bg-[#C8963E] text-white dark:text-[#0D131C] text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap hover:opacity-90"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>قبول الصداقة</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void onRemoveFriendship(activeFriendship)}
+                    className="px-3.5 py-2 rounded-xl border border-[#DCE1E8] dark:border-[#2A3A4F] text-xs font-semibold text-[#9B2C2C] dark:text-[#F4A1AA] flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>رفض</span>
+                  </button>
+                </>
+              )}
+              {!isMe && activeFriendship?.status === 'accepted' && (
+                <button
+                  type="button"
+                  onClick={() => void onRemoveFriendship(activeFriendship)}
+                  title="إزالة الصداقة"
+                  className="px-4 py-2 rounded-xl bg-[#EDF7F3] dark:bg-[#162C24] border border-[#B7DFCF] dark:border-[#2C5A48] text-xs font-semibold text-[#1E634B] dark:text-[#86DAB8] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <UserCheck className="w-4 h-4" />
+                  <span>أصدقاء</span>
+                </button>
+              )}
               {!isMe && appConfig.features.chat && (
                 <button
                   type="button"

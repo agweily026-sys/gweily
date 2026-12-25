@@ -11,6 +11,7 @@ import {
 } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -35,6 +36,7 @@ import {
   OperationType,
 } from './lib/firebase';
 import { seedGweilyFamilyIfNeeded } from './lib/seedData';
+import { sendFamilyNotification } from './lib/notifications';
 import {
   DEFAULT_APP_CONFIG,
   isAdminOrModeratorRole,
@@ -46,6 +48,7 @@ import {
   type FamilyEvent,
   type FamilyRelationship,
   type FieldDefinition,
+  type Friendship,
   type JoinRequest,
   type Member,
   type NavPage,
@@ -101,6 +104,7 @@ function GweilyApp() {
   const [albums, setAlbums] = useState<Album[]>([]);
   const [events, setEvents] = useState<FamilyEvent[]>([]);
   const [relationships, setRelationships] = useState<FamilyRelationship[]>([]);
+  const [friendships, setFriendships] = useState<Friendship[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
 
   // Apply theme class to html root
@@ -460,6 +464,7 @@ function GweilyApp() {
         setIsAdmin(false);
         setJoinRequest(null);
         setNotifications([]);
+        setFriendships([]);
         seenNotifIdsRef.current.clear();
         notifLoadedRef.current = false;
       }
@@ -516,6 +521,41 @@ function GweilyApp() {
 
     return unsub;
   }, [currentMember?.id, currentMember?.status, showToast]);
+
+  // Real-time friendships & friend requests listener for active members
+  useEffect(() => {
+    if (
+      !currentMember ||
+      currentMember.status === 'pending' ||
+      currentMember.status === 'suspended'
+    ) {
+      setFriendships([]);
+      return;
+    }
+
+    const q = query(
+      collection(db, 'friendships'),
+      where('userIds', 'array-contains', currentMember.id),
+      limit(150)
+    );
+
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        setFriendships(
+          snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<Friendship, 'id'>),
+          }))
+        );
+      },
+      (err) => {
+        console.warn('Friendships listener error:', err);
+      }
+    );
+
+    return unsub;
+  }, [currentMember?.id, currentMember?.status]);
 
   function mapAuthErrorArabic(err: unknown): string {
     const code = (err as { code?: string })?.code || '';
@@ -713,6 +753,70 @@ function GweilyApp() {
       );
     } catch (err) {
       console.warn('Mark notification read skipped:', err);
+    }
+  }
+
+  async function handleSendFriendRequest(targetMember: Member) {
+    if (!currentMember || targetMember.id === currentMember.id) return;
+    const sortedIds = [currentMember.id, targetMember.id].sort();
+    const friendshipId = `${sortedIds[0]}__${sortedIds[1]}`;
+    try {
+      await setDoc(doc(db, 'friendships', friendshipId), {
+        familyId: FAMILY_ID,
+        userIds: sortedIds,
+        requesterId: currentMember.id,
+        recipientId: targetMember.id,
+        status: 'pending',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      void sendFamilyNotification({
+        recipientId: targetMember.id,
+        actor: currentMember,
+        type: 'friend_request',
+        title: `طلب صداقة من ${currentMember.fullName}`,
+        body: 'يمكنك قبول أو رفض الطلب من القائمة الجانبية أو صفحة العضو.',
+        targetPage: 'feed',
+      });
+      showToast(`تم إرسال طلب صداقة إلى ${targetMember.fullName}.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `friendships/${friendshipId}`);
+    }
+  }
+
+  async function handleAcceptFriendRequest(friendship: Friendship) {
+    if (!currentMember) return;
+    try {
+      await updateDoc(doc(db, 'friendships', friendship.id), {
+        status: 'accepted',
+        updatedAt: serverTimestamp(),
+      });
+      void sendFamilyNotification({
+        recipientId: friendship.requesterId,
+        actor: currentMember,
+        type: 'friend_accepted',
+        title: `وافق ${currentMember.fullName} على طلب الصداقة`,
+        body: 'أصبحتما أصدقاء الآن.',
+        targetPage: 'feed',
+      });
+      showToast('تم قبول طلب الصداقة بنجاح.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `friendships/${friendship.id}`);
+    }
+  }
+
+  async function handleRemoveFriendship(friendship: Friendship) {
+    try {
+      await deleteDoc(doc(db, 'friendships', friendship.id));
+      showToast(
+        friendship.status === 'accepted'
+          ? 'تمت إزالة الصداقة.'
+          : friendship.requesterId === currentMember?.id
+            ? 'تم إلغاء طلب الصداقة.'
+            : 'تم رفض طلب الصداقة.'
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `friendships/${friendship.id}`);
     }
   }
 
@@ -946,6 +1050,10 @@ function GweilyApp() {
               appConfig={appConfig}
               fieldDefinitions={fieldDefinitions}
               posts={posts}
+              friendships={friendships}
+              onSendFriendRequest={handleSendFriendRequest}
+              onAcceptFriendRequest={handleAcceptFriendRequest}
+              onRemoveFriendship={handleRemoveFriendship}
               onRefreshFeed={() => loadPosts(postLimit)}
               onRefreshMembers={async () => {
                 await loadMembers();
@@ -978,6 +1086,10 @@ function GweilyApp() {
           members={members}
           events={events}
           showEventsWidget={appConfig.features.events}
+          isOwner={userIsSuperAdmin}
+          friendships={friendships}
+          onAcceptFriendRequest={handleAcceptFriendRequest}
+          onRemoveFriendship={handleRemoveFriendship}
           onOpenProfile={handleOpenProfile}
           onNavigateEvents={() => setActivePage('events')}
           onOpenDirectChat={handleStartDirectChat}

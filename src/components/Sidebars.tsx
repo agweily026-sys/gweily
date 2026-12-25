@@ -1,18 +1,22 @@
 import {
   Cake,
   CalendarDays,
+  Check,
   ClipboardList,
   GitFork,
   Home,
   Images,
   MessageCircle,
   ShieldCheck,
+  UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import {
   ROLE_LABELS,
   type AppConfig,
   type FamilyEvent,
+  type Friendship,
   type Member,
   type NavPage,
 } from '../types/gweily';
@@ -132,6 +136,10 @@ interface LeftSidebarProps {
   members: Member[];
   events: FamilyEvent[];
   showEventsWidget: boolean;
+  isOwner: boolean;
+  friendships: Friendship[];
+  onAcceptFriendRequest: (friendship: Friendship) => Promise<void>;
+  onRemoveFriendship: (friendship: Friendship) => Promise<void>;
   onOpenProfile: (memberId: string) => void;
   onNavigateEvents: () => void;
   onOpenDirectChat: (member: Member) => void;
@@ -162,6 +170,10 @@ export function LeftSidebar({
   members,
   events,
   showEventsWidget,
+  isOwner,
+  friendships,
+  onAcceptFriendRequest,
+  onRemoveFriendship,
   onOpenProfile,
   onNavigateEvents,
   onOpenDirectChat,
@@ -177,9 +189,28 @@ export function LeftSidebar({
     .sort((a, b) => a.eventDate.localeCompare(b.eventDate))
     .slice(0, 3);
 
+  const acceptedFriendIds = new Set(
+    friendships
+      .filter((f) => f.status === 'accepted')
+      .map((f) => f.userIds.find((uid) => uid !== currentMemberId))
+      .filter((id): id is string => Boolean(id))
+  );
+
+  const incomingRequests = friendships
+    .filter((f) => f.status === 'pending' && f.recipientId === currentMemberId)
+    .map((f) => ({
+      friendship: f,
+      requester: members.find((m) => m.id === f.requesterId),
+    }))
+    .filter((item): item is { friendship: Friendship; requester: Member } => Boolean(item.requester));
+
   const onlineMembers = members
-    .filter((m) => m.id !== currentMemberId && m.status !== 'suspended' && m.isOnline)
-    .slice(0, 6);
+    .filter((m) => {
+      if (m.id === currentMemberId || m.status === 'suspended' || !m.isOnline) return false;
+      if (isOwner) return true;
+      return acceptedFriendIds.has(m.id);
+    })
+    .slice(0, isOwner ? 10 : 6);
 
   return (
     <aside className="hidden xl:flex flex-col gap-5 sticky top-20 self-start">
@@ -262,16 +293,71 @@ export function LeftSidebar({
         </section>
       )}
 
+      {incomingRequests.length > 0 && (
+        <section className="bg-white dark:bg-[#151E2B] border border-[#E4E7EC] dark:border-[#243245] rounded-2xl p-5">
+          <div className="flex items-center gap-2 mb-3.5">
+            <UserPlus className="w-4 h-4 text-[#0F5C6E] dark:text-[#DEB05B]" />
+            <h3 className="text-sm font-bold text-[#1B2D45] dark:text-white">
+              طلبات الصداقة ({incomingRequests.length})
+            </h3>
+          </div>
+          <div className="space-y-3">
+            {incomingRequests.map(({ friendship, requester }) => (
+              <div key={friendship.id} className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => onOpenProfile(requester.id)}
+                  className="flex items-center gap-2 min-w-0 text-right cursor-pointer"
+                >
+                  <Avatar
+                    initials={requester.initials}
+                    color={requester.avatarColor}
+                    src={requester.avatarUrl}
+                    name={requester.fullName}
+                    size="xs"
+                  />
+                  <span className="text-xs font-semibold text-[#1B2D45] dark:text-white truncate">
+                    {requester.fullName}
+                  </span>
+                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void onAcceptFriendRequest(friendship)}
+                    aria-label={`قبول صداقة ${requester.fullName}`}
+                    className="w-7 h-7 rounded-lg bg-[#0F5C6E] dark:bg-[#C8963E] text-white dark:text-[#0D131C] flex items-center justify-center hover:opacity-90 cursor-pointer"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void onRemoveFriendship(friendship)}
+                    aria-label={`رفض صداقة ${requester.fullName}`}
+                    className="w-7 h-7 rounded-lg bg-[#F2F4F7] dark:bg-[#1E2A3A] text-[#5A6778] hover:text-[#9B2C2C] flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       <section className="bg-white dark:bg-[#151E2B] border border-[#E4E7EC] dark:border-[#243245] rounded-2xl p-5">
         <div className="flex items-center gap-2 mb-4">
           <Users className="w-4 h-4 text-[#0F5C6E] dark:text-[#5BC0D1]" />
           <h3 className="text-sm font-bold text-[#1B2D45] dark:text-white">
-            أفراد العيلة المتواجدون
+            {isOwner ? 'أفراد العيلة المتواجدون' : 'الأصدقاء المتواجدون'}
           </h3>
         </div>
         {onlineMembers.length === 0 ? (
-          <p className="text-xs text-[#6B7A8D] dark:text-[#9AA8BC]">
-            لا يوجد أعضاء متصلون الآن.
+          <p className="text-xs text-[#6B7A8D] dark:text-[#9AA8BC] leading-relaxed">
+            {isOwner
+              ? 'لا يوجد أعضاء متصلون الآن.'
+              : acceptedFriendIds.size === 0
+                ? 'لا يوجد أصدقاء مضافون بعد. أرسل طلب صداقة من صفحات الأعضاء ليظهروا هنا بعد الموافقة.'
+                : 'لا يوجد أصدقاء متصلون الآن.'}
           </p>
         ) : (
           <div className="space-y-2.5">

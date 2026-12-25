@@ -337,7 +337,7 @@ service cloud.firestore {
         data.recipientId is string && data.recipientId.size() <= 128 &&
         data.actorId is string && data.actorId.size() <= 128 &&
         data.actorName is string && data.actorName.size() <= 100 &&
-        (data.type in ['reaction', 'comment', 'tag', 'post', 'event', 'join_request', 'message']) &&
+        (data.type in ['reaction', 'comment', 'tag', 'post', 'event', 'join_request', 'message', 'friend_request', 'friend_accepted']) &&
         data.title is string && data.title.size() <= 140 &&
         isOptString(data, 'body', 300) &&
         (data.targetPage in ['feed', 'tree', 'albums', 'events', 'messages', 'modules', 'admin']) &&
@@ -440,6 +440,23 @@ service cloud.firestore {
         (data.mimeType in ['image/jpeg', 'image/png', 'image/webp']) &&
         data.sizeBytes is number && data.sizeBytes > 0 && data.sizeBytes <= 600000 &&
         data.createdAt is timestamp;
+    }
+
+    function isValidFriendship(data) {
+      return data.keys().hasAll(['familyId', 'userIds', 'requesterId', 'recipientId', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['familyId', 'userIds', 'requesterId', 'recipientId', 'status', 'createdAt', 'updatedAt']) &&
+        data.familyId == 'gweily' &&
+        data.userIds is list && data.userIds.size() == 2 &&
+        data.userIds[0] is string && data.userIds[0].size() <= 128 &&
+        data.userIds[1] is string && data.userIds[1].size() <= 128 &&
+        data.requesterId is string && data.requesterId.size() <= 128 &&
+        data.recipientId is string && data.recipientId.size() <= 128 &&
+        data.requesterId != data.recipientId &&
+        (data.requesterId in data.userIds) &&
+        (data.recipientId in data.userIds) &&
+        (data.status in ['pending', 'accepted']) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
     }
 
     // 1. Admins collection
@@ -882,6 +899,29 @@ service cloud.firestore {
         incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isValidId(mediaId) && isActiveMember() && (isAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    // 20. Friendships & Friend Requests (deterministic pair ID, recipient-only accept)
+    match /friendships/{friendshipId} {
+      allow get: if isValidId(friendshipId) && isActiveMember() && (isAdmin() || (request.auth.uid in existing().userIds));
+      allow list: if isActiveMember() && existing().familyId == 'gweily' && (isAdmin() || (request.auth.uid in existing().userIds));
+      allow create: if isValidId(friendshipId) && isActiveMember() && isValidFriendship(incoming()) &&
+        incoming().requesterId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(friendshipId) && isActiveMember() && isValidFriendship(incoming()) &&
+        existing().status == 'pending' &&
+        incoming().status == 'accepted' &&
+        existing().recipientId == request.auth.uid &&
+        incoming().requesterId == existing().requesterId &&
+        incoming().recipientId == existing().recipientId &&
+        incoming().userIds == existing().userIds &&
+        incoming().familyId == existing().familyId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(friendshipId) && isActiveMember() && (isAdmin() || (request.auth.uid in existing().userIds));
     }
   }
 }
