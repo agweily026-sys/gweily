@@ -277,6 +277,7 @@ export interface AppConfig {
   generationLabels: string[];
   activeReactions: ReactionType[];
   reactionLabels: Record<ReactionType, string>;
+  roleLabels?: Record<UserRole, string>;
   features: FeatureFlags;
   announcement: AnnouncementBanner;
   navItems: NavItemConfig[];
@@ -383,6 +384,17 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   member: 'فرد من العيلة',
 };
 
+export function getRoleLabel(
+  role: UserRole,
+  appConfig?: Pick<AppConfig, 'roleLabels'> | null
+): string {
+  const custom = appConfig?.roleLabels?.[role];
+  if (typeof custom === 'string' && custom.trim().length > 0) {
+    return custom.trim();
+  }
+  return ROLE_LABELS[role] || 'فرد من العيلة';
+}
+
 export const REACTION_META: Record<
   ReactionType,
   { label: string; short: string; colorClass: string }
@@ -453,6 +465,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
     support: 'أدعمك',
     congrats: 'مبروك',
   },
+  roleLabels: { ...ROLE_LABELS },
   features: {
     tree: true,
     albums: true,

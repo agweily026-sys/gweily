@@ -29,7 +29,7 @@ import { ASSETS } from '../lib/assets';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { uploadCompressedFamilyImage } from '../lib/imageUpload';
 import {
-  ROLE_LABELS,
+  getRoleLabel,
   type AppConfig,
   type FieldDefinition,
   type Friendship,
@@ -77,6 +77,7 @@ export function ProfilePage({
   const [activeTab, setActiveTab] = useState<'posts' | 'photos' | 'about' | 'security'>('posts');
   const [editing, setEditing] = useState(false);
   const [bio, setBio] = useState(member.bio || '');
+  const [relationLabel, setRelationLabel] = useState(member.relationLabel || '');
   const [city, setCity] = useState(member.city || '');
   const [branch, setBranch] = useState(member.branch || '');
   const [birthday, setBirthday] = useState(member.birthday || '');
@@ -94,11 +95,12 @@ export function ProfilePage({
 
   useEffect(() => {
     setBio(member.bio || '');
+    setRelationLabel(member.relationLabel || '');
     setCity(member.city || '');
     setBranch(member.branch || '');
     setBirthday(member.birthday || '');
     setCustomFields(member.customFields || {});
-  }, [member.id, member.bio, member.city, member.branch, member.birthday, member.customFields]);
+  }, [member.id, member.bio, member.relationLabel, member.city, member.branch, member.birthday, member.customFields]);
 
   const isMe = member.id === currentMember.id;
   const activeFriendship = !isMe
@@ -158,6 +160,7 @@ export function ProfilePage({
     try {
       await updateDoc(doc(db, 'members', member.id), {
         bio: bio.trim().slice(0, 500),
+        relationLabel: relationLabel.trim().slice(0, 80),
         city: city.trim().slice(0, 80),
         branch: branch.trim().slice(0, 80),
         birthday: /^\d{2}-\d{2}$/.test(birthday.trim()) ? birthday.trim() : '',
@@ -227,7 +230,8 @@ export function ProfilePage({
                   {member.fullName}
                 </h1>
                 <p className="text-xs text-[#5A6778] dark:text-[#9AA8BC] mt-0.5">
-                  {member.branch} · الجيل {member.generation} · {ROLE_LABELS[member.role] || 'عضو'}
+                  {member.branch} · الجيل {member.generation} · {getRoleLabel(member.role, appConfig)}
+                  {member.relationLabel ? ` · ${member.relationLabel}` : ''}
                 </p>
               </div>
             </div>
@@ -355,6 +359,14 @@ export function ProfilePage({
                   )}
                 </div>
               )}
+              <input
+                type="text"
+                value={relationLabel}
+                onChange={(e) => setRelationLabel(e.target.value)}
+                maxLength={80}
+                placeholder="الصفة / المسمى داخل العيلة (مثال: كبير العيلة، الابن الأكبر...)"
+                className="w-full px-3 py-2 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-white dark:bg-[#151E2B] text-xs"
+              />
               <textarea
                 rows={2}
                 value={bio}
@@ -522,6 +534,14 @@ export function ProfilePage({
               <span className="text-[#5A6778] dark:text-[#9AA8BC] w-32 shrink-0">فرع العيلة</span>
               <span className="font-medium text-[#1B2D45] dark:text-white">
                 {member.branch} · الجيل {member.generation}
+              </span>
+            </div>
+            <div className="py-3 flex items-center gap-3">
+              <Users className="w-4 h-4 text-[#0F5C6E] dark:text-[#DEB05B]" />
+              <span className="text-[#5A6778] dark:text-[#9AA8BC] w-32 shrink-0">الصفة / الدور</span>
+              <span className="font-medium text-[#1B2D45] dark:text-white">
+                {getRoleLabel(member.role, appConfig)}
+                {member.relationLabel ? ` · ${member.relationLabel}` : ''}
               </span>
             </div>
             <div className="py-3 flex items-center gap-3">

@@ -38,7 +38,7 @@ import {
   OperationType,
 } from '../lib/firebase';
 import {
-  ROLE_LABELS,
+  getRoleLabel,
   type AppConfig,
   type AuditLog,
   type ContentReport,
@@ -238,7 +238,7 @@ export function AdminPage({
         'تغيير دور عضو',
         'members',
         member.id,
-        `${member.fullName} → ${ROLE_LABELS[newRole]}`
+        `${member.fullName} → ${getRoleLabel(newRole, appConfig)}`
       );
       onNotify(`تم تحديث دور ${member.fullName}.`);
       await onRefreshAll();
@@ -386,7 +386,7 @@ export function AdminPage({
               <span>مركز تحكم عائلة جويلي</span>
             </h1>
             <p className="text-xs text-[#5A6778] dark:text-[#9AA8BC] mt-1">
-              دورك الحالي: {ROLE_LABELS[currentMember.role]}
+              دورك الحالي: {getRoleLabel(currentMember.role, appConfig)}
             </p>
           </div>
         </div>
@@ -494,10 +494,10 @@ export function AdminPage({
                       onChange={(e) => handleRoleChange(m, e.target.value as UserRole)}
                       className="px-2.5 py-1.5 rounded-lg border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-xs"
                     >
-                      <option value="member">فرد من العيلة</option>
-                      <option value="moderator">مشرف محتوى</option>
-                      <option value="branch_admin">مدير فرع</option>
-                      <option value="super_admin">مدير عام</option>
+                      <option value="member">{getRoleLabel('member', appConfig)}</option>
+                      <option value="moderator">{getRoleLabel('moderator', appConfig)}</option>
+                      <option value="branch_admin">{getRoleLabel('branch_admin', appConfig)}</option>
+                      <option value="super_admin">{getRoleLabel('super_admin', appConfig)}</option>
                     </select>
                     <button
                       type="button"

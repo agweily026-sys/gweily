@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import {
-  ROLE_LABELS,
+  getRoleLabel,
   type AppConfig,
   type FamilyEvent,
   type Friendship,
@@ -87,7 +87,7 @@ export function RightSidebar({
           </div>
         </div>
         <div className="mt-4 pt-3.5 border-t border-[#F0F2F5] dark:border-[#223042] flex items-center justify-between text-xs text-[#5A6778] dark:text-[#9AA8BC]">
-          <span>{ROLE_LABELS[currentMember.role] || 'عضو معتمد'}</span>
+          <span>{getRoleLabel(currentMember.role, appConfig)}</span>
           <span className="tabular-nums">{memberCount} فرداً</span>
         </div>
       </button>

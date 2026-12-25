@@ -25,14 +25,16 @@ import {
 import { FAMILY_ID } from '../lib/assets';
 import { logAuditAction } from '../lib/audit';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import type {
-  AppConfig,
-  ChangelogEntry,
-  CustomModule,
-  CustomModuleField,
-  FieldDefinition,
-  Member,
-  ReactionType,
+import {
+  ROLE_LABELS,
+  type AppConfig,
+  type ChangelogEntry,
+  type CustomModule,
+  type CustomModuleField,
+  type FieldDefinition,
+  type Member,
+  type ReactionType,
+  type UserRole,
 } from '../types/gweily';
 
 interface ConfigPanelProps {
@@ -77,6 +79,15 @@ export function AdminConfigPanel({
         generationLabels: draft.generationLabels.slice(0, 10),
         activeReactions: draft.activeReactions.length ? draft.activeReactions : ['like'],
         reactionLabels: draft.reactionLabels,
+        roleLabels: {
+          ...ROLE_LABELS,
+          ...(draft.roleLabels || {}),
+          admin: (draft.roleLabels?.super_admin ?? draft.roleLabels?.admin ?? ROLE_LABELS.super_admin).trim().slice(0, 60) || ROLE_LABELS.super_admin,
+          super_admin: (draft.roleLabels?.super_admin ?? ROLE_LABELS.super_admin).trim().slice(0, 60) || ROLE_LABELS.super_admin,
+          branch_admin: (draft.roleLabels?.branch_admin ?? ROLE_LABELS.branch_admin).trim().slice(0, 60) || ROLE_LABELS.branch_admin,
+          moderator: (draft.roleLabels?.moderator ?? ROLE_LABELS.moderator).trim().slice(0, 60) || ROLE_LABELS.moderator,
+          member: (draft.roleLabels?.member ?? ROLE_LABELS.member).trim().slice(0, 60) || ROLE_LABELS.member,
+        },
         features: draft.features,
         announcement: draft.announcement,
         navItems: draft.navItems,
@@ -192,6 +203,46 @@ export function AdminConfigPanel({
               onChange={(e) => setDraft({ ...draft, storageLimitMb: Number(e.target.value) })}
               className="w-full px-3.5 py-2 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-[#F8F9FB] dark:bg-[#0D131C] text-xs tabular-nums"
             />
+          </div>
+        </div>
+
+        <div className="p-3.5 rounded-xl bg-[#F8F9FB] dark:bg-[#0D131C] space-y-2.5">
+          <p className="text-xs font-bold text-[#1B2D45] dark:text-white">
+            تعديل مسميات الأدوار والصفات (مثل: كبير العيلة)
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {(
+              [
+                { key: 'super_admin' as UserRole, label: 'مسمى المدير العام' },
+                { key: 'branch_admin' as UserRole, label: 'مسمى مدير الفرع' },
+                { key: 'moderator' as UserRole, label: 'مسمى مشرف المحتوى' },
+                { key: 'member' as UserRole, label: 'مسمى العضو العادي' },
+              ]
+            ).map((roleItem) => (
+              <div key={roleItem.key}>
+                <label className="block text-[11px] font-semibold text-[#5A6778] dark:text-[#9AA8BC] mb-1">
+                  {roleItem.label}
+                </label>
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={draft.roleLabels?.[roleItem.key] ?? ROLE_LABELS[roleItem.key]}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setDraft({
+                      ...draft,
+                      roleLabels: {
+                        ...ROLE_LABELS,
+                        ...(draft.roleLabels || {}),
+                        [roleItem.key]: value,
+                        ...(roleItem.key === 'super_admin' ? { admin: value } : {}),
+                      },
+                    });
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-[#DCE1E8] dark:border-[#243245] bg-white dark:bg-[#151E2B] text-xs"
+                />
+              </div>
+            ))}
           </div>
         </div>
 

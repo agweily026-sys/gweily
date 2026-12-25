@@ -21,7 +21,7 @@ import type {
   Member,
   NavPage,
 } from '../types/gweily';
-import { ROLE_LABELS } from '../types/gweily';
+import { getRoleLabel } from '../types/gweily';
 import { formatRelativeArabic } from '../lib/firebase';
 import { Avatar } from './Avatar';
 
@@ -281,7 +281,7 @@ export function Navbar({
                     {currentMember.fullName}
                   </p>
                   <p className="text-xs text-[#5A6778] dark:text-[#9AA8BC]">
-                    {ROLE_LABELS[currentMember.role] || 'فرد من العيلة'}
+                    {getRoleLabel(currentMember.role, appConfig)}
                   </p>
                 </div>
                 <button

@@ -121,7 +121,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'familyId', 'familyTitle', 'branches', 'generationLabels',
-          'activeReactions', 'reactionLabels', 'features', 'announcement',
+          'activeReactions', 'reactionLabels', 'roleLabels', 'features', 'announcement',
           'navItems', 'storageLimitMb', 'openSignup', 'autoApproveNewUsers',
           'defaultBranch', 'updatedBy', 'updatedAt'
         ]) &&
@@ -131,6 +131,7 @@ service cloud.firestore {
         data.generationLabels is list && data.generationLabels.size() >= 1 && data.generationLabels.size() <= 10 &&
         data.activeReactions is list && data.activeReactions.size() >= 1 && data.activeReactions.size() <= 10 &&
         data.reactionLabels is map && data.reactionLabels.size() <= 12 &&
+        isBoundedMap(data, 'roleLabels', 10) &&
         data.features is map && data.features.size() <= 15 &&
         data.announcement is map && data.announcement.size() <= 5 &&
         data.navItems is list && data.navItems.size() >= 1 && data.navItems.size() <= 12 &&

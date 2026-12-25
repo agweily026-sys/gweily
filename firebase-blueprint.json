@@ -53,6 +53,7 @@
         "generationLabels": { "type": "array" },
         "activeReactions": { "type": "array" },
         "reactionLabels": { "type": "object" },
+        "roleLabels": { "type": "object" },
         "features": { "type": "object" },
         "announcement": { "type": "object" },
         "navItems": { "type": "array" },

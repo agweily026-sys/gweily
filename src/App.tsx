@@ -233,6 +233,10 @@ function GweilyApp() {
             ...DEFAULT_APP_CONFIG.reactionLabels,
             ...(data.reactionLabels || {}),
           },
+          roleLabels: {
+            ...(DEFAULT_APP_CONFIG.roleLabels || {}),
+            ...(data.roleLabels || {}),
+          } as AppConfig['roleLabels'],
           activeReactions:
             Array.isArray(data.activeReactions) && data.activeReactions.length > 0
               ? data.activeReactions
