@@ -20,6 +20,10 @@ export type UserRole =
 
 export type MemberStatus = 'approved' | 'pending' | 'suspended';
 
+export type ProfilePrivacy = 'public' | 'private';
+
+export type PostVisibility = 'public' | 'friends' | 'only_me';
+
 export type ReactionType = 'like' | 'love' | 'haha' | 'support' | 'congrats';
 
 export type RsvpStatus = 'going' | 'maybe' | 'not_going';
@@ -43,6 +47,7 @@ export interface Member {
   birthYear?: number;
   role: UserRole;
   status?: MemberStatus;
+  profilePrivacy?: ProfilePrivacy;
   customFields?: Record<string, string>;
   isSeeded?: boolean;
   isOnline?: boolean;
@@ -98,6 +103,8 @@ export interface Post {
   imageUrl?: string;
   feeling?: string;
   taggedMemberNames?: string[];
+  visibility?: PostVisibility;
+  isPrivateOnly?: boolean; // client-only flag for docs under members/{uid}/private_posts
   pinned?: boolean;
   hidden?: boolean;
   reportedCount?: number;
@@ -506,4 +513,19 @@ export function isAdminOrModeratorRole(role?: UserRole): boolean {
     role === 'branch_admin' ||
     role === 'moderator'
   );
+}
+
+export function canViewPost(
+  post: Post,
+  currentMemberId: string,
+  members: Member[],
+  acceptedFriendIds: Set<string>
+): boolean {
+  if (post.authorId === currentMemberId) return true;
+  if (post.isPrivateOnly || post.visibility === 'only_me') return false;
+  const author = members.find((m) => m.id === post.authorId);
+  if (post.visibility === 'friends' || author?.profilePrivacy === 'private') {
+    return acceptedFriendIds.has(post.authorId);
+  }
+  return true;
 }

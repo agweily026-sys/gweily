@@ -20,6 +20,7 @@
         "birthYear": { "type": "number" },
         "role": { "type": "string", "enum": ["super_admin", "branch_admin", "moderator", "admin", "member"] },
         "status": { "type": "string", "enum": ["approved", "pending", "suspended"] },
+        "profilePrivacy": { "type": "string", "enum": ["public", "private"] },
         "customFields": { "type": "object" },
         "isSeeded": { "type": "boolean" },
         "isOnline": { "type": "boolean" },
@@ -201,7 +202,8 @@
     }
   },
   "firestore": {
-    "/members/{memberId}": { "schema": { "$ref": "#/entities/Member" }, "description": "Family members with RBAC roles and customFields." },
+    "/members/{memberId}": { "schema": { "$ref": "#/entities/Member" }, "description": "Family members with RBAC roles, profilePrivacy, and customFields." },
+    "/members/{memberId}/private_posts/{postId}": { "schema": "Post", "description": "Strictly owner-only private posts (only_me)." },
     "/users_private/{userId}": { "schema": { "$ref": "#/entities/UserPrivate" }, "description": "Owner/Admin-only PII." },
     "/app_config/{docId}": { "schema": { "$ref": "#/entities/AppConfig" }, "description": "Dynamic app configuration." },
     "/field_definitions/{fieldId}": { "schema": { "$ref": "#/entities/FieldDefinition" }, "description": "Dynamic custom profile fields." },

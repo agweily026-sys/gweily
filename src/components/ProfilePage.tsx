@@ -13,6 +13,7 @@ import {
   CheckCircle2,
   Clock,
   Edit3,
+  Globe,
   KeyRound,
   Lock,
   Mail,
@@ -29,19 +30,22 @@ import { ASSETS } from '../lib/assets';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { uploadCompressedFamilyImage } from '../lib/imageUpload';
 import {
+  canViewPost,
   getRoleLabel,
   type AppConfig,
   type FieldDefinition,
   type Friendship,
   type Member,
   type Post,
+  type ProfilePrivacy,
 } from '../types/gweily';
 import { Avatar, SafeImage } from './Avatar';
-import { PostCard } from './HomeFeed';
+import { PostCard, PostComposer } from './HomeFeed';
 
 interface ProfilePageProps {
   member: Member;
   currentMember: Member;
+  members?: Member[];
   isModeratorOrAdmin: boolean;
   appConfig: AppConfig;
   fieldDefinitions: FieldDefinition[];
@@ -60,6 +64,7 @@ interface ProfilePageProps {
 export function ProfilePage({
   member,
   currentMember,
+  members = [],
   isModeratorOrAdmin,
   appConfig,
   fieldDefinitions,
@@ -106,12 +111,51 @@ export function ProfilePage({
   const activeFriendship = !isMe
     ? friendships.find((f) => f.userIds.includes(member.id))
     : undefined;
+  const acceptedFriendIds = new Set(
+    friendships
+      .filter((f) => f.status === 'accepted')
+      .map((f) => f.userIds.find((uid) => uid !== currentMember.id) || '')
+      .filter(Boolean)
+  );
+  const isFriend = activeFriendship?.status === 'accepted';
+  const isPrivateProfile = member.profilePrivacy === 'private';
+  const isLockedPrivateProfile = !isMe && isPrivateProfile && !isFriend;
+  const [updatingPrivacy, setUpdatingPrivacy] = useState(false);
+
   const visibleFields = fieldDefinitions
     .filter((f) => f.visible)
     .sort((a, b) => a.order - b.order);
 
-  const memberPosts = posts.filter((p) => p.authorId === member.id && (isModeratorOrAdmin || !p.hidden));
+  const allMembersList = members.length ? members : [member, currentMember];
+  const memberPosts = isLockedPrivateProfile
+    ? []
+    : posts
+        .filter((p) => p.authorId === member.id)
+        .filter((p) => canViewPost(p, currentMember.id, allMembersList, acceptedFriendIds))
+        .filter((p) => isModeratorOrAdmin || p.isPrivateOnly || !p.hidden);
   const memberPhotos = memberPosts.filter((p) => p.imageUrl);
+
+  async function handleToggleProfilePrivacy() {
+    if (!isMe) return;
+    const nextPrivacy: ProfilePrivacy = isPrivateProfile ? 'public' : 'private';
+    setUpdatingPrivacy(true);
+    try {
+      await updateDoc(doc(db, 'members', member.id), {
+        profilePrivacy: nextPrivacy,
+        updatedAt: serverTimestamp(),
+      });
+      onNotify(
+        nextPrivacy === 'private'
+          ? 'أصبحت صفحتك خاصة — لن تظهر منشوراتك إلا لأصدقائك فقط.'
+          : 'أصبحت صفحتك عامة — يمكن لجميع أفراد العيلة رؤية منشوراتك العامة.'
+      );
+      await onRefreshMembers();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `members/${member.id}`);
+    } finally {
+      setUpdatingPrivacy(false);
+    }
+  }
 
   async function handleAvatarUpload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -229,9 +273,16 @@ export function ProfilePage({
                 <h1 className="text-xl md:text-2xl font-bold text-[#1B2D45] dark:text-white">
                   {member.fullName}
                 </h1>
-                <p className="text-xs text-[#5A6778] dark:text-[#9AA8BC] mt-0.5">
-                  {member.branch} · الجيل {member.generation} · {getRoleLabel(member.role, appConfig)}
-                  {member.relationLabel ? ` · ${member.relationLabel}` : ''}
+                <p className="text-xs text-[#5A6778] dark:text-[#9AA8BC] mt-0.5 flex flex-wrap items-center gap-1.5">
+                  <span>
+                    {member.branch} · الجيل {member.generation} · {getRoleLabel(member.role, appConfig)}
+                    {member.relationLabel ? ` · ${member.relationLabel}` : ''}
+                  </span>
+                  {isPrivateProfile && (
+                    <span className="inline-flex items-center gap-1 text-[#0F5C6E] dark:text-[#DEB05B] font-semibold">
+                      · <Lock className="w-3 h-3" /> صفحة خاصة
+                    </span>
+                  )}
                 </p>
               </div>
             </div>
@@ -306,6 +357,31 @@ export function ProfilePage({
                 >
                   <Phone className="w-4 h-4" />
                   <span>واتساب</span>
+                </button>
+              )}
+              {isMe && (
+                <button
+                  type="button"
+                  disabled={updatingPrivacy}
+                  onClick={handleToggleProfilePrivacy}
+                  title={isPrivateProfile ? 'تحويل الصفحة إلى عامة' : 'تحويل الصفحة إلى خاصة (للأصدقاء فقط)'}
+                  className={`px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+                    isPrivateProfile
+                      ? 'bg-[#0F5C6E]/10 dark:bg-[#DEB05B]/15 border-[#0F5C6E]/30 dark:border-[#DEB05B]/40 text-[#0F5C6E] dark:text-[#DEB05B]'
+                      : 'border-[#DCE1E8] dark:border-[#2A3A4F] text-[#3C4A5B] dark:text-[#CBD5E1]'
+                  }`}
+                >
+                  {isPrivateProfile ? (
+                    <>
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>الصفحة: خاصة</span>
+                    </>
+                  ) : (
+                    <>
+                      <Globe className="w-3.5 h-3.5" />
+                      <span>الصفحة: عامة</span>
+                    </>
+                  )}
                 </button>
               )}
               {(isMe || isModeratorOrAdmin) && (
@@ -487,7 +563,39 @@ export function ProfilePage({
 
       {activeTab === 'posts' && (
         <div className="space-y-4">
-          {memberPosts.length === 0 ? (
+          {isMe && (
+            <PostComposer
+              currentMember={currentMember}
+              members={allMembersList}
+              friendships={friendships}
+              onPostsChange={onRefreshFeed}
+              onNotify={onNotify}
+              placeholder="اكتب منشوراً جديداً على صفحتك..."
+            />
+          )}
+          {isLockedPrivateProfile ? (
+            <div className="bg-white dark:bg-[#151E2B] border border-[#E4E7EC] dark:border-[#243245] rounded-2xl p-10 text-center space-y-3">
+              <div className="w-12 h-12 rounded-full bg-[#0F5C6E]/10 dark:bg-[#DEB05B]/15 text-[#0F5C6E] dark:text-[#DEB05B] flex items-center justify-center mx-auto">
+                <Lock className="w-5 h-5" />
+              </div>
+              <p className="text-sm font-bold text-[#1B2D45] dark:text-white">
+                هذه الصفحة خاصة
+              </p>
+              <p className="text-xs text-[#6B7A8D] dark:text-[#9AA8BC]">
+                لا تظهر منشورات {member.fullName} إلا لأصدقائه فقط.
+              </p>
+              {!activeFriendship && (
+                <button
+                  type="button"
+                  onClick={() => void onSendFriendRequest(member)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F5C6E] dark:bg-[#C8963E] text-white dark:text-[#0D131C] text-xs font-semibold cursor-pointer"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>إضافة صديق لرؤية المنشورات</span>
+                </button>
+              )}
+            </div>
+          ) : memberPosts.length === 0 ? (
             <div className="bg-white dark:bg-[#151E2B] border border-[#E4E7EC] dark:border-[#243245] rounded-2xl p-8 text-center text-xs text-[#6B7A8D]">
               لا توجد منشورات بعد لـ {member.fullName}.
             </div>
@@ -497,7 +605,7 @@ export function ProfilePage({
                 key={p.id}
                 post={p}
                 currentMember={currentMember}
-                members={[member, currentMember]}
+                members={allMembersList}
                 isModeratorOrAdmin={isModeratorOrAdmin}
                 appConfig={appConfig}
                 onOpenProfile={onOpenProfile}
@@ -511,7 +619,12 @@ export function ProfilePage({
 
       {activeTab === 'photos' && (
         <section className="bg-white dark:bg-[#151E2B] border border-[#E4E7EC] dark:border-[#243245] rounded-2xl p-5">
-          {memberPhotos.length === 0 ? (
+          {isLockedPrivateProfile ? (
+            <p className="text-xs text-center text-[#6B7A8D] dark:text-[#9AA8BC] py-8 flex items-center justify-center gap-1.5">
+              <Lock className="w-4 h-4" />
+              <span>هذه الصفحة خاصة — الصور تظهر للأصدقاء فقط.</span>
+            </p>
+          ) : memberPhotos.length === 0 ? (
             <p className="text-xs text-center text-[#6B7A8D] py-8">لا توجد صور مرفوعة بعد.</p>
           ) : (
             <div className="grid grid-cols-2 md:grid-cols-3 gap-3">

@@ -140,14 +140,32 @@ function GweilyApp() {
   const loadPosts = useCallback(async (cap = postLimit) => {
     setLoadingPosts(true);
     try {
-      const snap = await getDocs(
-        query(collection(db, 'posts'), where('familyId', '==', FAMILY_ID), limit(cap + 1))
+      const uid = auth.currentUser?.uid;
+      const [publicSnap, privateSnap] = await Promise.all([
+        getDocs(
+          query(collection(db, 'posts'), where('familyId', '==', FAMILY_ID), limit(cap + 1))
+        ),
+        uid
+          ? getDocs(query(collection(db, 'members', uid, 'private_posts'), limit(40))).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      const publicList = publicSnap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<Post, 'id'>),
+      }));
+      const privateList = privateSnap
+        ? privateSnap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<Post, 'id'>),
+            visibility: 'only_me' as const,
+            isPrivateOnly: true,
+          }))
+        : [];
+      const merged = [...privateList, ...publicList].sort(
+        (a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)
       );
-      const list = snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Omit<Post, 'id'>) }))
-        .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
-      setHasMorePosts(list.length > cap);
-      setPosts(list.slice(0, cap));
+      setHasMorePosts(publicList.length > cap);
+      setPosts(merged.slice(0, cap + privateList.length));
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'posts');
     } finally {
@@ -1008,6 +1026,7 @@ function GweilyApp() {
               appConfig={appConfig}
               members={members}
               posts={posts}
+              friendships={friendships}
               searchQuery={searchQuery}
               onPostsChange={() => loadPosts(postLimit)}
               onOpenProfile={handleOpenProfile}
@@ -1077,6 +1096,7 @@ function GweilyApp() {
             <ProfilePage
               member={profileMember}
               currentMember={currentMember}
+              members={members}
               isModeratorOrAdmin={userCanAccessAdmin}
               appConfig={appConfig}
               fieldDefinitions={fieldDefinitions}

@@ -70,13 +70,23 @@ service cloud.firestore {
       return !(key in data) || (data[key] is map && data[key].size() <= maxKeys);
     }
 
+    function friendshipPairId(a, b) {
+      return a < b ? a + '__' + b : b + '__' + a;
+    }
+
+    function isAcceptedFriend(otherUid) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/friendships/$(friendshipPairId(request.auth.uid, otherUid))) &&
+        get(/databases/$(database)/documents/friendships/$(friendshipPairId(request.auth.uid, otherUid))).data.status == 'accepted';
+    }
+
     // Validation Blueprints
     function isValidMember(data) {
       return data.keys().hasAll(['familyId', 'fullName', 'initials', 'avatarColor', 'generation', 'branch', 'role', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
           'familyId', 'fullName', 'initials', 'avatarColor', 'avatarUrl', 'coverUrl',
           'generation', 'branch', 'relationLabel', 'city', 'bio',
-          'birthday', 'birthYear', 'role', 'status', 'customFields',
+          'birthday', 'birthYear', 'role', 'status', 'profilePrivacy', 'customFields',
           'isSeeded', 'isOnline', 'hasWhatsapp', 'inviteCodeUsed',
           'createdAt', 'updatedAt'
         ]) &&
@@ -95,6 +105,7 @@ service cloud.firestore {
         isOptNumber(data, 'birthYear', 1850, 2035) &&
         (data.role in ['super_admin', 'branch_admin', 'moderator', 'admin', 'member']) &&
         (!('status' in data) || (data.status in ['approved', 'pending', 'suspended'])) &&
+        (!('profilePrivacy' in data) || (data.profilePrivacy in ['public', 'private'])) &&
         isBoundedMap(data, 'customFields', 25) &&
         isOptBool(data, 'isSeeded') &&
         isOptBool(data, 'isOnline') &&
@@ -193,7 +204,7 @@ service cloud.firestore {
       return data.keys().hasAll(['familyId', 'authorId', 'authorName', 'authorInitials', 'authorColor', 'content', 'commentCount', 'reactionCount', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
           'familyId', 'authorId', 'authorName', 'authorInitials', 'authorColor',
-          'content', 'imageUrl', 'feeling', 'taggedMemberNames',
+          'content', 'imageUrl', 'feeling', 'taggedMemberNames', 'visibility',
           'pinned', 'hidden', 'reportedCount',
           'commentCount', 'reactionCount', 'sharedFromAuthor', 'sharedFromContent',
           'createdAt', 'updatedAt'
@@ -207,6 +218,7 @@ service cloud.firestore {
         (!('imageUrl' in data) || isSafeUrl(data.imageUrl)) &&
         isOptString(data, 'feeling', 80) &&
         isBoundedStringList(data, 'taggedMemberNames', 10) &&
+        (!('visibility' in data) || (data.visibility in ['public', 'friends', 'only_me'])) &&
         isOptBool(data, 'pinned') &&
         isOptBool(data, 'hidden') &&
         isOptNumber(data, 'reportedCount', 0, 10000) &&
@@ -531,7 +543,7 @@ service cloud.firestore {
             (!('status' in existing()) || incoming().status == existing().status) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'fullName', 'initials', 'avatarColor', 'avatarUrl', 'coverUrl', 'branch',
-              'relationLabel', 'city', 'bio', 'birthday', 'birthYear',
+              'relationLabel', 'city', 'bio', 'birthday', 'birthYear', 'profilePrivacy',
               'customFields', 'isOnline', 'hasWhatsapp', 'updatedAt'
             ])
           ) || (
@@ -557,6 +569,25 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(memberId) && isAdmin();
+
+      // Strictly owner-only private posts ("only_me"): invisible to all other members and admins
+      match /private_posts/{postId} {
+        allow get: if isValidId(memberId) && isValidId(postId) && isOwner(memberId);
+        allow list: if isValidId(memberId) && isOwner(memberId);
+        allow create: if isValidId(memberId) && isValidId(postId) && isOwner(memberId) &&
+          isValidPost(incoming()) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().visibility == 'only_me' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(memberId) && isValidId(postId) && isOwner(memberId) &&
+          isValidPost(incoming()) &&
+          incoming().authorId == existing().authorId &&
+          incoming().visibility == 'only_me' &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time;
+        allow delete: if isValidId(memberId) && isValidId(postId) && isOwner(memberId);
+      }
     }
 
     // 6. Isolated PII (Owner or Admin only)
@@ -617,10 +648,17 @@ service cloud.firestore {
 
     // 9. Feed Posts + Comments + Reactions
     match /posts/{postId} {
-      allow get: if isValidId(postId) && isActiveMember();
+      allow get: if isValidId(postId) && isActiveMember() && (
+        existing().authorId == request.auth.uid ||
+        (
+          (!('visibility' in existing()) || existing().visibility == 'public') ||
+          (existing().visibility == 'friends' && (isAdmin() || isAcceptedFriend(existing().authorId)))
+        )
+      );
       allow list: if isActiveMember() && existing().familyId == 'gweily';
       allow create: if isValidId(postId) && isActiveMember() && isValidPost(incoming()) &&
         (isAdmin() || incoming().authorId == request.auth.uid) &&
+        (!('visibility' in incoming()) || incoming().visibility != 'only_me') &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(postId) && isActiveMember() && isValidPost(incoming()) &&
@@ -630,7 +668,8 @@ service cloud.firestore {
           isModeratorOrAdmin() || (
             existing().authorId == request.auth.uid &&
             incoming().authorId == existing().authorId &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['content', 'imageUrl', 'feeling', 'taggedMemberNames', 'updatedAt'])
+            (!('visibility' in incoming()) || incoming().visibility != 'only_me') &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['content', 'imageUrl', 'feeling', 'taggedMemberNames', 'visibility', 'updatedAt'])
           ) || (
             incoming().authorId == existing().authorId &&
             incoming().diff(existing()).affectedKeys().hasOnly(['commentCount', 'reactionCount', 'reportedCount', 'updatedAt'])
