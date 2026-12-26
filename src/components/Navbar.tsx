@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   CalendarDays,
+  Check,
   ClipboardList,
   GitFork,
   Home,
@@ -13,11 +14,14 @@ import {
   ShieldCheck,
   Sun,
   User as UserIcon,
+  UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import type {
   AppConfig,
   AppNotification,
+  Friendship,
   Member,
   NavPage,
 } from '../types/gweily';
@@ -36,6 +40,12 @@ interface NavbarProps {
   isDark: boolean;
   onToggleTheme: () => void;
   notifications: AppNotification[];
+  members?: Member[];
+  friendships?: Friendship[];
+  onAcceptFriendRequest?: (f: Friendship) => Promise<void>;
+  onRemoveFriendship?: (f: Friendship) => Promise<void>;
+  onNotificationClick?: (n: AppNotification) => void;
+  onOpenProfile?: (memberId: string) => void;
   onMarkAllRead: () => Promise<void>;
   onMarkOneRead?: (id: string) => Promise<void>;
   onSignOut: () => Promise<void>;
@@ -63,6 +73,12 @@ export function Navbar({
   isDark,
   onToggleTheme,
   notifications,
+  members = [],
+  friendships = [],
+  onAcceptFriendRequest,
+  onRemoveFriendship,
+  onNotificationClick,
+  onOpenProfile,
   onMarkAllRead,
   onMarkOneRead,
   onSignOut,
@@ -74,6 +90,14 @@ export function Navbar({
   const menuRef = useRef<HTMLDivElement>(null);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
+  const incomingRequests = friendships
+    .filter((f) => f.status === 'pending' && f.recipientId === currentMember.id)
+    .map((f) => ({
+      friendship: f,
+      sender: members.find((m) => m.id === f.requesterId),
+    }))
+    .filter((item): item is { friendship: Friendship; sender: Member } => Boolean(item.sender));
+  const totalBadgeCount = unreadCount + incomingRequests.length;
 
   useEffect(() => {
     function handleOutside(e: MouseEvent) {
@@ -192,15 +216,15 @@ export function Navbar({
               className="relative w-10 h-10 rounded-xl flex items-center justify-center text-[#4F5D6E] dark:text-[#CBD5E1] hover:bg-[#F2F4F7] dark:hover:bg-[#1E2A3A] transition-colors cursor-pointer"
             >
               <Bell className="w-4 h-4" />
-              {unreadCount > 0 && (
+              {totalBadgeCount > 0 && (
                 <span className="absolute top-1.5 left-1.5 min-w-[16px] h-4 px-1 rounded-full bg-[#B53D4D] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
-                  {unreadCount}
+                  {totalBadgeCount}
                 </span>
               )}
             </button>
 
             {notifOpen && (
-              <div className="absolute left-0 mt-2 w-80 bg-white dark:bg-[#151E2B] border border-[#E4E7EC] dark:border-[#243245] rounded-2xl shadow-xl overflow-hidden z-50">
+              <div className="absolute left-0 mt-2 w-80 sm:w-96 max-w-[calc(100vw-2rem)] bg-white dark:bg-[#151E2B] border border-[#E4E7EC] dark:border-[#243245] rounded-2xl shadow-xl overflow-hidden z-50">
                 <div className="px-4 py-3 border-b border-[#E4E7EC] dark:border-[#243245] flex items-center justify-between">
                   <span className="text-sm font-bold text-[#1B2D45] dark:text-white">
                     الإشعارات
@@ -215,8 +239,74 @@ export function Navbar({
                     </button>
                   )}
                 </div>
-                <div className="max-h-80 overflow-y-auto divide-y divide-[#F0F2F5] dark:divide-[#1F2C3D]">
-                  {notifications.length === 0 ? (
+                <div className="max-h-96 overflow-y-auto divide-y divide-[#F0F2F5] dark:divide-[#1F2C3D]">
+                  {incomingRequests.length > 0 && (
+                    <div className="p-3 bg-[#F4F8FA] dark:bg-[#111D29] space-y-2.5">
+                      <p className="text-[11px] font-bold text-[#0F5C6E] dark:text-[#DEB05B] flex items-center gap-1.5 px-1">
+                        <UserPlus className="w-3.5 h-3.5" />
+                        <span>طلبات الصداقة ({incomingRequests.length})</span>
+                      </p>
+                      {incomingRequests.map(({ friendship, sender }) => (
+                        <div
+                          key={friendship.id}
+                          className="flex items-center justify-between gap-2.5 bg-white dark:bg-[#151E2B] border border-[#E4E7EC] dark:border-[#243245] rounded-xl p-2.5"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNotifOpen(false);
+                              if (onOpenProfile) onOpenProfile(sender.id);
+                            }}
+                            className="flex items-center gap-2.5 min-w-0 text-right cursor-pointer"
+                          >
+                            <Avatar
+                              initials={sender.initials}
+                              color={sender.avatarColor}
+                              src={sender.avatarUrl}
+                              name={sender.fullName}
+                              size="sm"
+                            />
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-[#1B2D45] dark:text-white truncate">
+                                {sender.fullName}
+                              </p>
+                              <p className="text-[11px] text-[#6B7A8D] dark:text-[#9AA8BC] truncate">
+                                {sender.relationLabel || sender.branch}
+                              </p>
+                            </div>
+                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {onAcceptFriendRequest && (
+                              <button
+                                type="button"
+                                onClick={() => void onAcceptFriendRequest(friendship)}
+                                aria-label={`قبول طلب صداقة ${sender.fullName}`}
+                                title="قبول"
+                                className="px-2.5 py-1.5 rounded-lg bg-[#0F5C6E] dark:bg-[#C8963E] text-white dark:text-[#0D131C] text-[11px] font-bold flex items-center gap-1 hover:opacity-90 cursor-pointer"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                <span>قبول</span>
+                              </button>
+                            )}
+                            {onRemoveFriendship && (
+                              <button
+                                type="button"
+                                onClick={() => void onRemoveFriendship(friendship)}
+                                aria-label={`رفض طلب صداقة ${sender.fullName}`}
+                                title="رفض"
+                                className="px-2.5 py-1.5 rounded-lg border border-[#E4E7EC] dark:border-[#2C3B52] text-[#9B2C2C] dark:text-[#F4A1AA] text-[11px] font-bold flex items-center gap-1 hover:bg-[#FDF2F2] dark:hover:bg-[#2F1A1E] cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                                <span>رفض</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {notifications.length === 0 && incomingRequests.length === 0 ? (
                     <p className="p-6 text-center text-xs text-[#6B7A8D] dark:text-[#9AA8BC]">
                       لا توجد إشعارات جديدة حالياً.
                     </p>
@@ -227,10 +317,14 @@ export function Navbar({
                         type="button"
                         onClick={() => {
                           setNotifOpen(false);
-                          if (!n.read && onMarkOneRead) {
-                            void onMarkOneRead(n.id);
+                          if (onNotificationClick) {
+                            onNotificationClick(n);
+                          } else {
+                            if (!n.read && onMarkOneRead) {
+                              void onMarkOneRead(n.id);
+                            }
+                            onNavigate(n.targetPage);
                           }
-                          onNavigate(n.targetPage);
                         }}
                         className={`w-full text-right px-4 py-3 hover:bg-[#F8F9FB] dark:hover:bg-[#1C2736] transition-colors cursor-pointer ${
                           !n.read ? 'bg-[#0F5C6E]/5 dark:bg-[#DEB05B]/8' : ''

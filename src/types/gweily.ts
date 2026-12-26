@@ -238,7 +238,9 @@ export interface AppNotification {
     | 'friend_accepted';
   title: string;
   body?: string;
-  targetPage: 'feed' | 'tree' | 'albums' | 'events' | 'messages' | 'group_chat' | 'admin' | 'modules';
+  targetPage: 'feed' | 'tree' | 'albums' | 'events' | 'messages' | 'group_chat' | 'admin' | 'modules' | 'profile';
+  targetId?: string;
+  targetAction?: 'comments' | 'reactions' | 'profile' | 'chat';
   read: boolean;
   createdAt?: Timestamp | null;
 }

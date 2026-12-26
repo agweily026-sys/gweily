@@ -283,6 +283,7 @@ export function EventsPage({
                     alt={ev.title}
                     className="w-full h-full object-cover"
                     aspectClass="h-full w-full"
+                    zoomable
                   />
                 </div>
                 <div className="md:col-span-8 p-5 flex flex-col justify-between gap-4">

@@ -1,6 +1,64 @@
 import { useEffect, useState } from 'react';
-import { ImageOff } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { ImageOff, X } from 'lucide-react';
 import { getCachedMediaUrl, resolveMediaUrl } from '../lib/imageUpload';
+
+export function ImageLightbox({
+  src,
+  alt,
+  onClose,
+}: {
+  src: string;
+  alt: string;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const content = (
+    <div
+      className="fixed inset-0 z-[100] bg-black/90 backdrop-blur-[2px] flex items-center justify-center p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={alt || 'عرض الصورة'}
+    >
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="إغلاق العرض"
+        className="absolute top-4 left-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition-colors"
+      >
+        <X className="w-5 h-5" />
+      </button>
+      <div
+        className="max-w-4xl max-h-[88vh] flex flex-col items-center gap-3"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <img
+          src={src}
+          alt={alt}
+          referrerPolicy="no-referrer"
+          className="max-w-full max-h-[82vh] object-contain rounded-xl shadow-2xl"
+        />
+        {alt && (
+          <p className="text-center text-sm text-white/90 max-w-2xl px-4">
+            {alt}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+
+  return typeof document !== 'undefined'
+    ? createPortal(content, document.body)
+    : content;
+}
 
 interface AvatarProps {
   initials: string;
@@ -9,6 +67,7 @@ interface AvatarProps {
   name?: string;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
+  zoomable?: boolean;
 }
 
 const SIZE_CLASSES: Record<NonNullable<AvatarProps['size']>, string> = {
@@ -26,6 +85,7 @@ export function Avatar({
   name,
   size = 'md',
   className = '',
+  zoomable = false,
 }: AvatarProps) {
   const isMediaRef = Boolean(src && src.startsWith('media://'));
   const cached = isMediaRef ? getCachedMediaUrl(src) : null;
@@ -33,6 +93,7 @@ export function Avatar({
     isMediaRef ? cached || '' : src || ''
   );
   const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     setFailed(false);
@@ -63,14 +124,34 @@ export function Avatar({
   }, [src]);
 
   if (src && resolvedSrc && !failed) {
+    const label = name ? `صورة ${name}` : 'صورة العضو';
     return (
-      <img
-        src={resolvedSrc}
-        alt={name ? `صورة ${name}` : 'صورة العضو'}
-        referrerPolicy="no-referrer"
-        onError={() => setFailed(true)}
-        className={`${SIZE_CLASSES[size]} rounded-full object-cover shrink-0 bg-[#E8EDF2] dark:bg-[#1E2A3A] ${className}`}
-      />
+      <>
+        <img
+          src={resolvedSrc}
+          alt={label}
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+          onClick={
+            zoomable
+              ? (e) => {
+                  e.stopPropagation();
+                  setOpen(true);
+                }
+              : undefined
+          }
+          className={`${SIZE_CLASSES[size]} rounded-full object-cover shrink-0 bg-[#E8EDF2] dark:bg-[#1E2A3A] ${
+            zoomable ? 'cursor-zoom-in hover:opacity-95 transition-opacity' : ''
+          } ${className}`}
+        />
+        {open && (
+          <ImageLightbox
+            src={resolvedSrc}
+            alt={label}
+            onClose={() => setOpen(false)}
+          />
+        )}
+      </>
     );
   }
 
@@ -91,6 +172,7 @@ interface SafeImageProps {
   alt: string;
   className?: string;
   aspectClass?: string;
+  zoomable?: boolean;
 }
 
 export function SafeImage({
@@ -98,6 +180,7 @@ export function SafeImage({
   alt,
   className = '',
   aspectClass = 'aspect-[4/3]',
+  zoomable = false,
 }: SafeImageProps) {
   const isMediaRef = Boolean(src && src.startsWith('media://'));
   const cached = isMediaRef ? getCachedMediaUrl(src) : null;
@@ -106,6 +189,7 @@ export function SafeImage({
   );
   const [loadingMedia, setLoadingMedia] = useState<boolean>(isMediaRef && !cached);
   const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     setFailed(false);
@@ -166,13 +250,32 @@ export function SafeImage({
   }
 
   return (
-    <img
-      src={resolvedSrc}
-      alt={alt}
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
-      className={`${className} object-cover`}
-      loading="lazy"
-    />
+    <>
+      <img
+        src={resolvedSrc}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        onClick={
+          zoomable
+            ? (e) => {
+                e.stopPropagation();
+                setOpen(true);
+              }
+            : undefined
+        }
+        className={`${className} object-cover ${
+          zoomable ? 'cursor-zoom-in hover:opacity-95 transition-opacity' : ''
+        }`}
+        loading="lazy"
+      />
+      {open && (
+        <ImageLightbox
+          src={resolvedSrc}
+          alt={alt}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
   );
 }

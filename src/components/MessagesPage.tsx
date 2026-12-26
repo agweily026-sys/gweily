@@ -216,6 +216,8 @@ export function MessagesPage({
           title: 'رسالة جديدة في مجموعة العيلة',
           body: `${currentMember.fullName}: ${text.slice(0, 100)}`,
           targetPage: 'group_chat',
+          targetId: 'family-group',
+          targetAction: 'chat',
         });
       } else {
         const currentThread = directThreads.find((t) => t.id === activeThreadId);
@@ -230,6 +232,8 @@ export function MessagesPage({
             title: `رسالة خاصة جديدة من ${currentMember.fullName}`,
             body: text.slice(0, 120),
             targetPage: 'messages',
+            targetId: currentMember.id,
+            targetAction: 'chat',
           });
         }
       }

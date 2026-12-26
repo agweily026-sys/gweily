@@ -16,6 +16,8 @@ interface NotifyPayload {
   title: string;
   body?: string;
   targetPage: AppNotification['targetPage'];
+  targetId?: string;
+  targetAction?: AppNotification['targetAction'];
 }
 
 export async function sendFamilyNotification({
@@ -25,6 +27,8 @@ export async function sendFamilyNotification({
   title,
   body,
   targetPage,
+  targetId,
+  targetAction,
 }: NotifyPayload): Promise<void> {
   if (!recipientId || recipientId === actor.id) return;
   try {
@@ -37,6 +41,8 @@ export async function sendFamilyNotification({
       title: title.slice(0, 140),
       ...(body ? { body: body.slice(0, 300) } : {}),
       targetPage,
+      ...(targetId ? { targetId: targetId.slice(0, 128) } : {}),
+      ...(targetAction ? { targetAction } : {}),
       read: false,
       createdAt: serverTimestamp(),
     });
@@ -53,6 +59,8 @@ export async function broadcastFamilyNotifications({
   title,
   body,
   targetPage,
+  targetId,
+  targetAction,
 }: {
   recipientIds: string[];
   actor: Member;
@@ -60,6 +68,8 @@ export async function broadcastFamilyNotifications({
   title: string;
   body?: string;
   targetPage: AppNotification['targetPage'];
+  targetId?: string;
+  targetAction?: AppNotification['targetAction'];
 }): Promise<void> {
   const uniqueIds = Array.from(
     new Set(recipientIds.filter((id) => Boolean(id) && id !== actor.id))
@@ -71,6 +81,7 @@ export async function broadcastFamilyNotifications({
     const colRef = collection(db, 'notifications');
     const safeTitle = title.slice(0, 140);
     const safeBody = body ? body.slice(0, 300) : '';
+    const safeTargetId = targetId ? targetId.slice(0, 128) : '';
     for (const recipientId of uniqueIds) {
       batch.set(doc(colRef), {
         familyId: FAMILY_ID,
@@ -81,6 +92,8 @@ export async function broadcastFamilyNotifications({
         title: safeTitle,
         ...(safeBody ? { body: safeBody } : {}),
         targetPage,
+        ...(safeTargetId ? { targetId: safeTargetId } : {}),
+        ...(targetAction ? { targetAction } : {}),
         read: false,
         createdAt: serverTimestamp(),
       });

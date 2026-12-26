@@ -345,7 +345,7 @@ service cloud.firestore {
 
     function isValidNotification(data) {
       return data.keys().hasAll(['familyId', 'recipientId', 'actorId', 'actorName', 'type', 'title', 'targetPage', 'read', 'createdAt']) &&
-        data.keys().hasOnly(['familyId', 'recipientId', 'actorId', 'actorName', 'type', 'title', 'body', 'targetPage', 'read', 'createdAt']) &&
+        data.keys().hasOnly(['familyId', 'recipientId', 'actorId', 'actorName', 'type', 'title', 'body', 'targetPage', 'targetId', 'targetAction', 'read', 'createdAt']) &&
         data.familyId == 'gweily' &&
         data.recipientId is string && data.recipientId.size() <= 128 &&
         data.actorId is string && data.actorId.size() <= 128 &&
@@ -353,7 +353,9 @@ service cloud.firestore {
         (data.type in ['reaction', 'comment', 'tag', 'post', 'event', 'join_request', 'message', 'friend_request', 'friend_accepted']) &&
         data.title is string && data.title.size() <= 140 &&
         isOptString(data, 'body', 300) &&
-        (data.targetPage in ['feed', 'tree', 'albums', 'events', 'messages', 'group_chat', 'modules', 'admin']) &&
+        (data.targetPage in ['feed', 'tree', 'albums', 'events', 'messages', 'group_chat', 'modules', 'admin', 'profile']) &&
+        isOptString(data, 'targetId', 128) &&
+        isOptString(data, 'targetAction', 40) &&
         data.read is bool &&
         data.createdAt is timestamp;
     }
@@ -944,7 +946,7 @@ service cloud.firestore {
     // 20. Friendships & Friend Requests (deterministic pair ID, recipient-only accept)
     match /friendships/{friendshipId} {
       allow get: if isValidId(friendshipId) && isActiveMember() && (isAdmin() || (request.auth.uid in existing().userIds));
-      allow list: if isActiveMember() && existing().familyId == 'gweily' && (isAdmin() || (request.auth.uid in existing().userIds));
+      allow list: if isActiveMember() && (isAdmin() || (request.auth.uid in existing().userIds));
       allow create: if isValidId(friendshipId) && isActiveMember() && isValidFriendship(incoming()) &&
         incoming().requesterId == request.auth.uid &&
         incoming().status == 'pending' &&

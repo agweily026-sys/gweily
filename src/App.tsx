@@ -91,6 +91,11 @@ function GweilyApp() {
   const [activePage, setActivePage] = useState<NavPage>('feed');
   const [profileMemberId, setProfileMemberId] = useState<string>('');
   const [directChatTarget, setDirectChatTarget] = useState<Member | null>(null);
+  const [focusedPost, setFocusedPost] = useState<{
+    id: string;
+    action?: 'comments' | 'reactions';
+    nonce: number;
+  } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [toast, setToast] = useState<string>('');
 
@@ -814,8 +819,10 @@ function GweilyApp() {
         actor: currentMember,
         type: 'friend_request',
         title: `طلب صداقة من ${currentMember.fullName}`,
-        body: 'يمكنك قبول أو رفض الطلب من القائمة الجانبية أو صفحة العضو.',
-        targetPage: 'feed',
+        body: 'يمكنك قبول أو رفض الطلب من جرس الإشعارات أو صفحة العضو.',
+        targetPage: 'profile',
+        targetId: currentMember.id,
+        targetAction: 'profile',
       });
       showToast(`تم إرسال طلب صداقة إلى ${targetMember.fullName}.`);
     } catch (err) {
@@ -836,7 +843,9 @@ function GweilyApp() {
         type: 'friend_accepted',
         title: `وافق ${currentMember.fullName} على طلب الصداقة`,
         body: 'أصبحتما أصدقاء الآن.',
-        targetPage: 'feed',
+        targetPage: 'profile',
+        targetId: currentMember.id,
+        targetAction: 'profile',
       });
       showToast('تم قبول طلب الصداقة بنجاح.');
     } catch (err) {
@@ -868,6 +877,61 @@ function GweilyApp() {
   function handleStartDirectChat(member: Member) {
     setDirectChatTarget(member);
     setActivePage('messages');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function handleNotificationClick(n: AppNotification) {
+    if (!n.read) {
+      void handleMarkOneRead(n.id);
+    }
+    if (
+      n.type === 'friend_request' ||
+      n.type === 'friend_accepted' ||
+      n.targetPage === 'profile'
+    ) {
+      const targetMemberId = n.targetId || n.actorId;
+      if (targetMemberId) {
+        handleOpenProfile(targetMemberId);
+        return;
+      }
+    }
+    if (n.type === 'message' && n.targetPage === 'messages') {
+      const senderId = n.targetId || n.actorId;
+      const sender = members.find((m) => m.id === senderId);
+      if (sender) {
+        handleStartDirectChat(sender);
+        return;
+      }
+      setActivePage('messages');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (n.targetPage === 'group_chat') {
+      setActivePage('group_chat');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (n.targetPage === 'feed') {
+      setActivePage('feed');
+      if (n.targetId) {
+        const action: 'comments' | 'reactions' | undefined =
+          n.targetAction === 'comments' || n.targetAction === 'reactions'
+            ? n.targetAction
+            : n.type === 'comment'
+              ? 'comments'
+              : n.type === 'reaction'
+                ? 'reactions'
+                : undefined;
+        setFocusedPost({ id: n.targetId, action, nonce: Date.now() });
+        if (!posts.some((p) => p.id === n.targetId)) {
+          void loadPosts(postLimit);
+        }
+        return;
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    setActivePage(n.targetPage);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -991,6 +1055,12 @@ function GweilyApp() {
         isDark={isDark}
         onToggleTheme={() => setIsDark((v) => !v)}
         notifications={notifications}
+        members={members}
+        friendships={friendships}
+        onAcceptFriendRequest={handleAcceptFriendRequest}
+        onRemoveFriendship={handleRemoveFriendship}
+        onNotificationClick={handleNotificationClick}
+        onOpenProfile={handleOpenProfile}
         onMarkAllRead={handleMarkAllRead}
         onMarkOneRead={handleMarkOneRead}
         onSignOut={handleSignOut}
@@ -1034,6 +1104,8 @@ function GweilyApp() {
               onLoadMore={handleLoadMorePosts}
               loadingPosts={loadingPosts}
               onNotify={showToast}
+              focusedPost={focusedPost}
+              onClearFocusedPost={() => setFocusedPost(null)}
             />
           )}
 

@@ -230,8 +230,9 @@ export function ProfilePage({
             alt={`غلاف ${member.fullName}`}
             className="w-full h-full object-cover"
             aspectClass="h-full w-full"
+            zoomable
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/45 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/45 to-transparent pointer-events-none" />
         </div>
 
         <div className="px-6 pb-5 pt-0">
@@ -245,6 +246,7 @@ export function ProfilePage({
                     src={member.avatarUrl}
                     name={member.fullName}
                     size="xl"
+                    zoomable
                   />
                 </div>
                 {isMe && (
@@ -630,7 +632,7 @@ export function ProfilePage({
             <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
               {memberPhotos.map((p) => (
                 <div key={p.id} className="rounded-xl overflow-hidden border border-[#E4E7EC] dark:border-[#243245]">
-                  <SafeImage src={p.imageUrl} alt={p.content || `صورة ${member.fullName}`} className="w-full h-44 object-cover" aspectClass="h-44" />
+                  <SafeImage src={p.imageUrl} alt={p.content || `صورة ${member.fullName}`} className="w-full h-44 object-cover" aspectClass="h-44" zoomable />
                 </div>
               ))}
             </div>

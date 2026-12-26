@@ -77,6 +77,8 @@ interface HomeFeedProps {
   onLoadMore: () => void;
   loadingPosts: boolean;
   onNotify: (msg: string) => void;
+  focusedPost?: { id: string; action?: 'comments' | 'reactions'; nonce: number } | null;
+  onClearFocusedPost?: () => void;
 }
 
 export interface PostComposerProps {
@@ -189,7 +191,7 @@ export function PostComposer({
       if (effectiveVisibility === 'only_me') {
         await addDoc(collection(db, 'members', currentMember.id, 'private_posts'), payload);
       } else {
-        await addDoc(collection(db, 'posts'), payload);
+        const docRef = await addDoc(collection(db, 'posts'), payload);
 
         // Send notifications only to eligible viewers (friends if friends-only / private profile)
         const canReceive = (m: Member) =>
@@ -210,6 +212,7 @@ export function PostComposer({
             title: `أشار إليك ${currentMember.fullName} في منشور`,
             body: (text || 'منشور جديد مع صورة').slice(0, 120),
             targetPage: 'feed',
+            targetId: docRef.id,
           });
         }
         const otherRecipients = members
@@ -222,6 +225,7 @@ export function PostComposer({
           title: `منشور جديد من ${currentMember.fullName}`,
           body: (text || 'شارك صورة جديدة مع العيلة').slice(0, 120),
           targetPage: 'feed',
+          targetId: docRef.id,
         });
       }
 
@@ -309,6 +313,7 @@ export function PostComposer({
                     alt="معاينة الصورة المرفقة"
                     className="w-full max-h-64 object-cover"
                     aspectClass="h-48"
+                    zoomable
                   />
                   <button
                     type="button"
@@ -525,6 +530,8 @@ export function HomeFeed({
   onLoadMore,
   loadingPosts,
   onNotify,
+  focusedPost,
+  onClearFocusedPost,
 }: HomeFeedProps) {
   const acceptedFriendIds = new Set(
     friendships
@@ -583,6 +590,9 @@ export function HomeFeed({
               onOpenProfile={onOpenProfile}
               onRefreshFeed={onPostsChange}
               onNotify={onNotify}
+              focusAction={focusedPost?.id === post.id ? focusedPost.action : undefined}
+              focusNonce={focusedPost?.id === post.id ? focusedPost.nonce : undefined}
+              onClearFocus={onClearFocusedPost}
             />
           ))}
           {hasMore && !searchQuery.trim() && (
@@ -611,6 +621,9 @@ interface PostCardProps {
   onOpenProfile: (memberId: string) => void;
   onRefreshFeed: () => Promise<void>;
   onNotify: (msg: string) => void;
+  focusAction?: 'comments' | 'reactions';
+  focusNonce?: number;
+  onClearFocus?: () => void;
 }
 
 const REACTION_ICONS: Record<ReactionType, typeof ThumbsUp> = {
@@ -638,6 +651,9 @@ export function PostCard({
   onOpenProfile,
   onRefreshFeed,
   onNotify,
+  focusAction,
+  focusNonce,
+  onClearFocus,
 }: PostCardProps) {
   const getAvatarUrl = (userId: string): string | undefined => {
     if (userId === currentMember.id) return currentMember.avatarUrl;
@@ -680,10 +696,36 @@ export function PostCard({
     ? appConfig.activeReactions
     : (['like', 'love', 'haha', 'support', 'congrats'] as ReactionType[])) as ReactionType[];
 
+  const [highlighted, setHighlighted] = useState(false);
+  const articleRef = useRef<HTMLElement>(null);
+
   useEffect(() => {
     setLocalReactionCount(post.reactionCount);
     setLocalCommentCount(post.commentCount);
   }, [post.reactionCount, post.commentCount]);
+
+  useEffect(() => {
+    if (!focusNonce) return;
+    setHighlighted(true);
+    const scrollTimer = window.setTimeout(() => {
+      articleRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
+    if (focusAction === 'comments') {
+      setCommentsOpen(true);
+      void loadComments();
+    } else if (focusAction === 'reactions') {
+      void openReactionsModal();
+    }
+    const clearTimer = window.setTimeout(() => {
+      setHighlighted(false);
+      onClearFocus?.();
+    }, 2600);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusNonce]);
 
   useEffect(() => {
     if (!isEditing) {
@@ -749,6 +791,8 @@ export function PostCard({
             title: `تفاعل ${currentMember.fullName} مع منشورك`,
             body: `${REACTION_EMOJIS[type] || ''} ${label}`.trim(),
             targetPage: 'feed',
+            targetId: post.id,
+            targetAction: 'reactions',
           });
         }
       }
@@ -785,6 +829,8 @@ export function PostCard({
         title: `تعليق جديد من ${currentMember.fullName}`,
         body: text.slice(0, 120),
         targetPage: 'feed',
+        targetId: post.id,
+        targetAction: 'comments',
       });
       setCommentText('');
       setReplyToId(null);
@@ -1060,10 +1106,14 @@ export function PostCard({
 
   return (
     <article
-      className={`bg-white dark:bg-[#151E2B] border rounded-2xl overflow-hidden ${
-        post.hidden
-          ? 'border-[#E5B8B8] dark:border-[#632D35] opacity-80'
-          : 'border-[#E4E7EC] dark:border-[#243245]'
+      id={`post-${post.id}`}
+      ref={articleRef}
+      className={`bg-white dark:bg-[#151E2B] border rounded-2xl overflow-hidden transition-shadow ${
+        highlighted
+          ? 'ring-2 ring-[#0F5C6E] dark:ring-[#DEB05B] border-[#0F5C6E] dark:border-[#DEB05B] shadow-lg'
+          : post.hidden
+            ? 'border-[#E5B8B8] dark:border-[#632D35] opacity-80'
+            : 'border-[#E4E7EC] dark:border-[#243245]'
       }`}
     >
       {(post.pinned || post.hidden) && (
@@ -1323,7 +1373,7 @@ export function PostCard({
 
           {post.imageUrl && (
             <div className="w-full bg-[#E8EDF2] dark:bg-[#0D131C]">
-              <SafeImage src={post.imageUrl} alt={`صورة منشور ${post.authorName}`} className="w-full max-h-[460px] object-cover" aspectClass="aspect-[16/10]" />
+              <SafeImage src={post.imageUrl} alt={`صورة منشور ${post.authorName}`} className="w-full max-h-[460px] object-cover" aspectClass="aspect-[16/10]" zoomable />
             </div>
           )}
         </>
